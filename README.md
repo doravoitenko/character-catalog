@@ -9,6 +9,9 @@ project for an Object-Oriented Programming course.
 - `show <name or number>`: show a character card with a link to its image
 - `search <text> [vision=..] [weapon=..] [nation=..] [sort=..]`: search, filter and sort
 - `import <file>`: add characters from a JSON file in the API format (see `samples/`)
+- `portrait <name or number> [--refresh]`: save a character portrait to the local cache
+- `portraits`: save the portraits of all characters to the cache
+- `cache` / `cache clear`: show or clear the portrait cache
 - `create`: add a character through a dialog
 - `update`: reload the catalog from the file
 - `save`: write the catalog to `catalog.json`
@@ -41,6 +44,30 @@ search pyro
 search weapon=polearm sort=nation
 ```
 
+## Portrait cache
+
+Portraits are downloaded once and stored in the `portraits/` folder next to `catalog.json`;
+later requests are served from disk. The real character service may be unavailable, so the cache can be
+tried with a small local server that serves the sample pictures:
+
+```bash
+# terminal 1
+cd samples/portraits
+python3 -m http.server 8000
+```
+
+```
+# terminal 2, from the project folder
+python3 catalog_app.py
+import samples/characters_local.json
+portraits
+portraits
+cache
+```
+
+The second `portraits` reports that every picture is already in the cache. Details are in the
+[design document](docs/DESIGN.md), section 8.
+
 ## Project structure
 
 ```
@@ -48,9 +75,9 @@ catalog_app.py          entry point of the character catalog
 main.py                 menu application from earlier practicals
 cli/                    presentation layer: CLI facade, commands, renderers
 core/                   business logic: CharacterProfile, CharacterCatalog, CharacterApiParser and earlier models
-infra/                  persistence (JSON files) and console output
+infra/                  persistence: JSON files, portrait cache, safe writing, console output
 tests/                  automated tests
-samples/                sample data in the API format
+samples/                sample data in the API format, demo characters and pictures
 docs/DESIGN.md          design document
 ```
 

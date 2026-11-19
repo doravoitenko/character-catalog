@@ -1,0 +1,6 @@
+[
+    {"name": "Local Knight", "title": "Demo character", "vision": "Geo", "weapon": "Sword", "nation": "Demoland", "image_url": "http://localhost:8000/knight.png"},
+    {"name": "Local Mage", "title": "Demo character", "vision": "Electro", "weapon": "Catalyst", "nation": "Demoland", "image_url": "http://localhost:8000/mage.png"},
+    {"name": "Local Archer", "title": "Demo character", "vision": "Dendro", "weapon": "Bow", "nation": "Demoland", "image_url": "http://localhost:8000/archer.png"},
+    {"name": "Local Ghost", "title": "Has no portrait on the server", "vision": "Cryo", "weapon": "Claymore", "nation": "Demoland", "image_url": "http://localhost:8000/ghost.png"}
+]

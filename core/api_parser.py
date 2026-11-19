@@ -75,16 +75,23 @@ class CharacterApiParser:
         name = self._text(data.get("name"))
         if not name:
             raise ParseError("немає поля name")
-        slug = slugify(name)
         return CharacterProfile(
             name=name,
             title=self._text(data.get("title")),
             vision=self._text(data.get("vision")),
             weapon=self._text(data.get("weapon")),
             nation=self._text(data.get("nation")),
-            # API не віддає посилання на картинку, але будує його за id персонажа
-            image_url=f"{self.image_base}/{slug}/card" if slug else "",
+            image_url=self._image_url(data, name),
         )
+
+    def _image_url(self, data, name):
+        # Якщо джерело саме вказало коректне посилання на картинку, беремо його.
+        # Інакше будуємо за id персонажа, як це робить API (.../hu-tao/card).
+        explicit = self._text(data.get("image_url"))
+        if explicit.startswith(("http://", "https://")):
+            return explicit
+        slug = slugify(name)
+        return f"{self.image_base}/{slug}/card" if slug else ""
 
     @staticmethod
     def _text(value):

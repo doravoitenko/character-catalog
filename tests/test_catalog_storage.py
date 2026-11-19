@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch
 
 from infra.catalog_storage import CatalogStorage
 
@@ -57,3 +58,21 @@ def test_save_to_unwritable_path_raises_os_error(tmp_path):
 
     with pytest.raises(OSError):
         storage.save([])
+
+
+def test_save_leaves_no_temporary_file(tmp_path):
+    CatalogStorage(str(tmp_path / "c.json")).save([{"name": "A"}])
+
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]
+
+
+def test_failed_save_keeps_previous_catalog_intact(tmp_path):
+    storage = CatalogStorage(str(tmp_path / "c.json"))
+    storage.save([{"name": "Старий"}])
+
+    with patch("os.replace", side_effect=OSError):
+        with pytest.raises(OSError):
+            storage.save([{"name": "Новий"}])
+
+    assert storage.load() == [{"name": "Старий"}]
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]

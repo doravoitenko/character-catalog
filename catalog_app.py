@@ -1,9 +1,13 @@
+from pathlib import Path
+
 from cli.facade import CLI
 from cli.presenter import Presenter
 from cli.strategies import CatalogStrategy
 from core.catalog import CharacterCatalog, default_profiles
 from infra.catalog_storage import CatalogStorage
 from infra.display import ConsoleDisplayer
+from infra.image_cache import ImageCache
+from infra.image_fetcher import HttpImageFetcher
 
 
 def load_catalog(storage):
@@ -27,12 +31,17 @@ def load_catalog(storage):
     return catalog, warning
 
 
-def build_cli(presenter, storage_path="catalog.json"):
-    # Збирає всі шари разом: дані -> логіка -> консольний інтерфейс
+def build_cli(presenter, storage_path="catalog.json", fetcher=None, images_dir=None):
+    # Збирає всі шари разом: дані -> логіка -> консольний інтерфейс.
+    # Портрети за замовчуванням лежать у папці portraits поруч із файлом каталогу.
     storage = CatalogStorage(storage_path)
     catalog, warning = load_catalog(storage)
+    images = ImageCache(
+        images_dir or Path(storage_path).resolve().parent / "portraits",
+        fetcher or HttpImageFetcher(),
+    )
     cli = CLI(presenter)
-    cli.use_strategy(CatalogStrategy(catalog, storage))
+    cli.use_strategy(CatalogStrategy(catalog, storage, images))
     if warning:
         cli.error(warning)
     return cli

@@ -1,5 +1,6 @@
 from cli.presenter import Presenter
 from infra.display import Displayer
+from infra.image_fetcher import FetchedImage, ImageError
 
 
 # Дисплеєр для тестів: нічого не друкує, а запам'ятовує повідомлення
@@ -30,3 +31,22 @@ class ScriptedPresenter(Presenter):
     @property
     def output(self):
         return "\n".join(self.displayer.messages)
+
+
+# Підроблений завантажувач картинок: віддає заздалегідь задані картинки й запам'ятовує,
+# до яких адрес зверталися. Значення в словнику: (байти, тип вмісту) або об'єкт-виняток.
+class FakeFetcher:
+
+    def __init__(self, images=None):
+        self.images = dict(images or {})
+        self.calls = []
+
+    def fetch(self, url):
+        self.calls.append(url)
+        if url not in self.images:
+            raise ImageError("немає на сервері")
+        value = self.images[url]
+        if isinstance(value, Exception):
+            raise value
+        data, content_type = value
+        return FetchedImage(data, content_type)

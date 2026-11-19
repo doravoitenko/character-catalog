@@ -1,5 +1,7 @@
 import json
 
+from infra.files import write_atomic
+
 
 # Шар постійності: читає й записує каталог у JSON-файл.
 # Працює зі списком словників і нічого не знає про класи логіки.
@@ -9,9 +11,10 @@ class CatalogStorage:
         self.filename = filename
 
     def save(self, data_list):
-        # Може кинути OSError, якщо файл не можна записати
-        with open(self.filename, "w", encoding="utf-8") as f:
-            json.dump({"characters": data_list}, f, ensure_ascii=False, indent=4)
+        # Може кинути OSError, якщо файл не можна записати.
+        # Запис безпечний: при збої попередня версія файлу лишається цілою.
+        text = json.dumps({"characters": data_list}, ensure_ascii=False, indent=4)
+        write_atomic(self.filename, text.encode("utf-8"))
 
     def load(self):
         # Повертає список словників або None, якщо файлу ще немає.

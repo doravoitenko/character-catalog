@@ -1,11 +1,14 @@
 from abc import ABC, abstractmethod
 
 from cli.catalog_commands import (
+    CacheCommand,
     CreateCommand,
     ExitCommand,
     HelpCommand,
     ImportCommand,
     ListCommand,
+    PortraitCommand,
+    PortraitsCommand,
     SaveCommand,
     SearchCommand,
     ShowCommand,
@@ -51,13 +54,17 @@ class CommandStrategy(ABC):
 # Команди каталогу персонажів
 class CatalogStrategy(CommandStrategy):
 
-    def __init__(self, catalog, storage):
+    def __init__(self, catalog, storage, images=None):
         super().__init__()
         self.catalog = catalog
         self.storage = storage
+        self.images = images
         self.register_command("list", ListCommand)
         self.register_command("show", ShowCommand)
         self.register_command("search", SearchCommand)
+        self.register_command("portrait", PortraitCommand)
+        self.register_command("portraits", PortraitsCommand)
+        self.register_command("cache", CacheCommand)
         self.register_command("create", CreateCommand)
         self.register_command("import", ImportCommand)
         self.register_command("update", UpdateCommand)
@@ -66,4 +73,4 @@ class CatalogStrategy(CommandStrategy):
         self.register_command("exit", ExitCommand)
 
     def create_command(self, command_class, cli, args):
-        return command_class(cli, self.catalog, self.storage, args)
+        return command_class(cli, self.catalog, self.storage, args, images=self.images)

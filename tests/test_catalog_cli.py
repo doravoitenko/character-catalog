@@ -8,21 +8,23 @@ from cli.facade import CLI
 from cli.graphic import CLIGraphic
 from cli.renderers import CommandListRenderer, ProfileListRenderer, ProfileRenderer, Renderer
 from cli.strategies import CatalogStrategy, CommandStrategy
-from core.catalog import CharacterCatalog
+from core.catalog import CharacterCatalog, default_profiles
 from core.profile import CharacterProfile
 from infra.catalog_storage import CatalogStorage
-from tests.fakes import ScriptedPresenter
+from infra.image_fetcher import ImageError
+from tests.fakes import FakeFetcher, ScriptedPresenter
 
 
-def make_cli(tmp_path, inputs=()):
+def make_cli(tmp_path, inputs=(), fetcher=None):
     # Збирає застосунок так само, як catalog_app, але з підробленою консоллю
+    # (і, за потреби, з підробленим завантажувачем картинок)
     presenter = ScriptedPresenter(inputs)
-    cli = catalog_app.build_cli(presenter, str(tmp_path / "catalog.json"))
+    cli = catalog_app.build_cli(presenter, str(tmp_path / "catalog.json"), fetcher=fetcher)
     return cli, presenter
 
 
-def run(tmp_path, inputs):
-    cli, presenter = make_cli(tmp_path, inputs)
+def run(tmp_path, inputs, fetcher=None):
+    cli, presenter = make_cli(tmp_path, inputs, fetcher)
     cli.run()
     return cli, presenter
 
@@ -202,7 +204,8 @@ def test_strategy_lists_registered_commands():
     strategy = CatalogStrategy(CharacterCatalog(), CatalogStorage("x"))
 
     assert strategy.get_command_selectors() == [
-        "list", "show", "search", "create", "import", "update", "save", "help", "exit"
+        "list", "show", "search", "portrait", "portraits", "cache",
+        "create", "import", "update", "save", "help", "exit",
     ]
 
 
@@ -214,7 +217,7 @@ def test_strategy_can_register_new_command():
         usage = "ping"
         description = "тест"
 
-        def __init__(self, cli, catalog, storage, args):
+        def __init__(self, cli, catalog, storage, args, images=None):
             calls.append(args.command)
 
         def execute(self):
@@ -238,7 +241,8 @@ def test_strategy_returns_false_for_unknown_command():
 def test_help_lists_all_commands(tmp_path):
     _, presenter = run(tmp_path, ["help"])
 
-    for name in ("list", "show", "search", "create", "import", "update", "save", "help", "exit"):
+    for name in ("list", "show", "search", "portrait", "portraits", "cache",
+                 "create", "import", "update", "save", "help", "exit"):
         assert name in presenter.output
 
 
@@ -645,3 +649,229 @@ def test_sample_file_from_repository_can_be_imported(tmp_path):
 
     assert "з помилками: 0" in presenter.output
     assert len(cli.strategy.catalog) == 4 + 7  # 9 у файлі, 2 з них уже є в стартовому наборі
+
+
+#  Портрети та кеш 
+
+AMBER = "https://genshin.jmp.blue/characters/amber/card"
+PNG = b"\x89PNG\r\n\x1a\n" + b"img"
+
+
+def all_default_images():
+    # Підроблений сервер, на якому є портрети всіх стартових персонажів
+    return {p.image_url: (PNG + p.name.encode(), "image/png") for p in default_profiles()}
+
+
+def test_portrait_downloads_then_uses_cache(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait amber", "portrait amber"], fetcher)
+
+    assert "завантажено з сервера й збережено" in presenter.output
+    assert "уже в кеші, запит до сервера не потрібен" in presenter.output
+    assert fetcher.calls == [AMBER]
+
+
+def test_portrait_by_number(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait 1"], fetcher)
+
+    assert "Портрет «Amber» завантажено" in presenter.output
+
+
+def test_portrait_file_is_saved_next_to_catalog(tmp_path):
+    run(tmp_path, ["portrait amber"], FakeFetcher(all_default_images()))
+
+    files = list((tmp_path / "portraits").iterdir())
+
+    assert len(files) == 1 and files[0].suffix == ".png"
+
+
+def test_portrait_refresh_asks_server_again(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait amber", "portrait amber --refresh"], fetcher)
+
+    assert fetcher.calls == [AMBER, AMBER]
+    assert presenter.output.count("завантажено з сервера") == 2
+
+
+def test_portrait_refresh_without_name(tmp_path):
+    _, presenter = run(tmp_path, ["portrait --refresh"], FakeFetcher())
+
+    assert "Вкажіть ім'я або номер" in presenter.output
+
+
+def test_portrait_without_argument(tmp_path):
+    _, presenter = run(tmp_path, ["portrait"], FakeFetcher())
+
+    assert "Вкажіть ім'я або номер" in presenter.output
+
+
+def test_portrait_unknown_character(tmp_path):
+    _, presenter = run(tmp_path, ["portrait нема", "portrait 99"], FakeFetcher())
+
+    assert "Персонажа «нема» не знайдено" in presenter.output
+    assert "Персонажа «99» не знайдено" in presenter.output
+
+
+def test_portrait_character_without_link(tmp_path):
+    cli, presenter = make_cli(tmp_path, ["portrait Хтось"], FakeFetcher())
+    cli.strategy.catalog.add(CharacterProfile("Хтось"))
+
+    cli.run()
+
+    assert "немає посилання на картинку" in presenter.output
+
+
+def test_portrait_download_failure(tmp_path):
+    _, presenter = run(tmp_path, ["portrait amber"], FakeFetcher())  # на "сервері" нічого немає
+
+    assert "Не вдалося отримати портрет «Amber»: немає на сервері" in presenter.output
+
+
+def test_portraits_downloads_everything_then_uses_cache(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portraits", "portraits"], fetcher)
+
+    assert "Завантажено: 4, уже були в кеші: 0, помилок: 0" in presenter.output
+    assert "Завантажено: 0, уже були в кеші: 4, помилок: 0" in presenter.output
+    assert len(fetcher.calls) == 4  # другий виклик нічого не завантажував
+
+
+def test_portraits_counts_characters_without_link(tmp_path):
+    cli, presenter = make_cli(tmp_path, ["portraits"], FakeFetcher(all_default_images()))
+    cli.strategy.catalog.add(CharacterProfile("Без картинки"))
+
+    cli.run()
+
+    assert "без посилання: 1" in presenter.output
+
+
+def test_portraits_continues_after_single_failure(tmp_path):
+    images = all_default_images()
+    del images[AMBER]
+
+    _, presenter = run(tmp_path, ["portraits"], FakeFetcher(images))
+
+    assert "Amber: немає на сервері" in presenter.output
+    assert "Завантажено: 3, уже були в кеші: 0, помилок: 1" in presenter.output
+
+
+def test_portraits_gives_up_on_a_dead_server_but_not_on_others(tmp_path):
+    # Усі стартові персонажі лежать на одному сервері, і він "не працює"
+    cli, presenter = make_cli(tmp_path, ["portraits"], FakeFetcher(
+        {"http://localhost:8000/ok.png": (PNG, "image/png")}
+    ))
+    cli.strategy.catalog.add(CharacterProfile("Локальний", image_url="http://localhost:8000/ok.png"))
+    fetcher = cli.strategy.images.fetcher
+
+    cli.run()
+
+    assert "Сервер genshin.jmp.blue недоступний, решту його персонажів пропущено." in presenter.output
+    assert "Завантажено: 1, уже були в кеші: 0, помилок: 3, пропущено (сервер недоступний): 1" in presenter.output
+    assert len(fetcher.calls) == 4  # 3 невдалі спроби + 1 локальний; четвертого з мертвого сервера немає
+
+
+def test_portraits_counter_resets_after_success(tmp_path):
+    # Невдачі, що чергуються з успіхами, не вважаються "сервер недоступний"
+    images = all_default_images()
+    names = [p.name for p in default_profiles()]
+    for p in default_profiles():
+        if p.name in (names[0], names[2]):
+            del images[p.image_url]
+
+    _, presenter = run(tmp_path, ["portraits"], FakeFetcher(images))
+
+    assert "помилок: 2, пропущено (сервер недоступний): 0" in presenter.output
+
+
+def test_cache_command_shows_folder_files_and_counters(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait amber", "portrait amber", "cache"], fetcher)
+
+    assert f"Папка кешу: {(tmp_path / 'portraits').resolve()}" in presenter.output
+    assert "У кеші: 1 файлів" in presenter.output
+    assert "із кешу 1, завантажено 1, помилок 0" in presenter.output
+
+
+def test_cache_clear_with_confirmation(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait amber", "cache clear", "y", "cache"], fetcher)
+
+    assert "Видалено файлів: 1." in presenter.output
+    assert "У кеші: 0 файлів" in presenter.output
+
+
+def test_cache_clear_can_be_declined(tmp_path):
+    fetcher = FakeFetcher(all_default_images())
+
+    _, presenter = run(tmp_path, ["portrait amber", "cache clear", "n", "cache"], fetcher)
+
+    assert "Очищення скасовано." in presenter.output
+    assert "У кеші: 1 файлів" in presenter.output
+
+
+def test_cache_unknown_action(tmp_path):
+    _, presenter = run(tmp_path, ["cache wipe"], FakeFetcher())
+
+    assert "Невідома дія" in presenter.output
+
+
+def test_commands_report_missing_cache(tmp_path):
+    presenter = ScriptedPresenter(["portrait amber", "portraits", "cache"])
+    cli = CLI(presenter)
+    cli.use_strategy(CatalogStrategy(CharacterCatalog(), CatalogStorage(str(tmp_path / "c.json"))))
+
+    cli.run()
+
+    assert presenter.output.count("Кеш портретів не налаштовано.") == 3
+
+
+def test_default_portraits_folder_is_next_to_catalog_file(tmp_path):
+    cli, _ = make_cli(tmp_path)
+
+    assert cli.strategy.images.directory == (tmp_path / "portraits").resolve()
+
+
+def test_cache_and_catalog_are_independent(tmp_path):
+    # Каталог зберігається окремо від портретів, і навпаки
+    run(tmp_path, ["portrait amber", "create", "Хтось", "", "", "", "", "", "save", "exit"],
+        FakeFetcher(all_default_images()))
+
+    _, presenter = run(tmp_path, ["list", "portrait amber"], FakeFetcher())  # "новий запуск", сервера немає
+
+    assert "Хтось" in presenter.output
+    assert "уже в кеші" in presenter.output
+
+
+def test_local_sample_file_has_explicit_portrait_links(tmp_path):
+    sample = str(Path(__file__).resolve().parent.parent / "samples" / "characters_local.json")
+
+    cli, presenter = run(tmp_path, [f"import {sample}"])
+
+    assert "Додано: 4" in presenter.output
+    assert cli.strategy.catalog.find("Local Knight").image_url == "http://localhost:8000/knight.png"
+
+
+def test_sample_portrait_files_are_real_png_images():
+    folder = Path(__file__).resolve().parent.parent / "samples" / "portraits"
+
+    for name in ("knight.png", "mage.png", "archer.png"):
+        assert (folder / name).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+#  Розмір у зручному вигляді 
+
+def test_human_size_units():
+    from cli.catalog_commands import human_size
+
+    assert human_size(0) == "0 Б"
+    assert human_size(1023) == "1023 Б"
+    assert human_size(1536) == "1.5 КБ"
+    assert human_size(3 * 1024 ** 2) == "3.0 МБ"
+    assert human_size(5 * 1024 ** 3) == "5.0 ГБ"
