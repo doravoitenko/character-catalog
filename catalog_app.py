@@ -4,6 +4,7 @@ from cli.facade import CLI
 from cli.presenter import Presenter
 from cli.strategies import CatalogStrategy
 from core.catalog import CharacterCatalog, default_profiles
+from gui.viewmodel import CatalogViewModel
 from infra.catalog_storage import CatalogStorage
 from infra.display import ConsoleDisplayer
 from infra.image_cache import ImageCache
@@ -31,20 +32,33 @@ def load_catalog(storage):
     return catalog, warning
 
 
-def build_cli(presenter, storage_path="catalog.json", fetcher=None, images_dir=None):
-    # Збирає всі шари разом: дані -> логіка -> консольний інтерфейс.
-    # Портрети за замовчуванням лежать у папці portraits поруч із файлом каталогу.
+def build_parts(storage_path, fetcher, images_dir):
+    # Спільне для консолі й вікна: файл каталогу, каталог у пам'яті та кеш портретів.
+    # Портрети за замовчуванням лежать у папці portraits поруч із файлом каталогу,
+    # тому обидва інтерфейси працюють з однаковими даними.
     storage = CatalogStorage(storage_path)
     catalog, warning = load_catalog(storage)
     images = ImageCache(
         images_dir or Path(storage_path).resolve().parent / "portraits",
         fetcher or HttpImageFetcher(),
     )
+    return storage, catalog, images, warning
+
+
+def build_cli(presenter, storage_path="catalog.json", fetcher=None, images_dir=None):
+    # Консольний інтерфейс: дані -> логіка -> CLI
+    storage, catalog, images, warning = build_parts(storage_path, fetcher, images_dir)
     cli = CLI(presenter)
     cli.use_strategy(CatalogStrategy(catalog, storage, images))
     if warning:
         cli.error(warning)
     return cli
+
+
+def build_view_model(storage_path="catalog.json", fetcher=None, images_dir=None):
+    # Графічний інтерфейс: дані -> логіка -> ViewModel (вікно підключається окремо)
+    storage, catalog, images, warning = build_parts(storage_path, fetcher, images_dir)
+    return CatalogViewModel(catalog, storage, images, status=warning or "")
 
 
 def main(storage_path="catalog.json"):

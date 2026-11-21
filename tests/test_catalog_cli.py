@@ -29,7 +29,7 @@ def run(tmp_path, inputs, fetcher=None):
     return cli, presenter
 
 
-#  ArgParser 
+# ---------- ArgParser ----------
 
 def test_parser_splits_command_and_rest():
     assert ArgParser().parse_args("show Hu Tao") == Args("show", "Hu Tao")
@@ -47,7 +47,7 @@ def test_parser_empty_line():
     assert ArgParser().parse_args("   ") == Args("", "")
 
 
-#  CLIGraphic 
+# ---------- CLIGraphic ----------
 
 def test_graphic_messages():
     assert CLIGraphic.success("ок") == "[Успіх] ок"
@@ -87,7 +87,7 @@ def test_graphic_table_without_rows():
     assert len(CLIGraphic.table(["А", "Б"], []).splitlines()) == 2
 
 
-#  Renderers 
+# ---------- Renderers ----------
 
 def test_renderer_is_abstract():
     with pytest.raises(TypeError):
@@ -124,7 +124,7 @@ def test_command_list_renderer():
     assert "Команда" in text and "показати" in text
 
 
-#  CLI facade 
+# ---------- CLI facade ----------
 
 def test_cli_without_strategy_reports_error():
     presenter = ScriptedPresenter()
@@ -193,7 +193,7 @@ def test_cli_run_stops_on_ctrl_c(tmp_path):
     cli.run()  # не має впасти
 
 
-#  Strategy 
+# ---------- Strategy ----------
 
 def test_strategy_is_abstract():
     with pytest.raises(TypeError):
@@ -236,7 +236,7 @@ def test_strategy_returns_false_for_unknown_command():
     assert strategy.exec_command(None, Args("nope")) is False
 
 
-#  Команди каталогу 
+# ---------- Команди каталогу ----------
 
 def test_help_lists_all_commands(tmp_path):
     _, presenter = run(tmp_path, ["help"])
@@ -400,7 +400,7 @@ def test_update_after_confirmation_discards_unsaved_changes(tmp_path):
     assert cli.strategy.catalog.dirty is False
 
 
-#  Вихід 
+# ---------- Вихід ----------
 
 def test_exit_without_changes_stops_immediately(tmp_path):
     cli, presenter = run(tmp_path, ["exit"])
@@ -443,7 +443,7 @@ def test_exit_stays_if_saving_fails(tmp_path):
     assert "Не вдалося зберегти" in presenter.output
 
 
-#  Збирання застосунку (catalog_app) 
+# ---------- Збирання застосунку (catalog_app) ----------
 
 def test_first_run_creates_file_with_defaults(tmp_path):
     make_cli(tmp_path)
@@ -490,7 +490,7 @@ def test_main_runs_and_exits(tmp_path, monkeypatch, capsys):
     assert "До побачення!" in output
 
 
-#  Рендерер без нумерації 
+# ---------- Рендерер без нумерації ----------
 
 def test_profile_list_renderer_without_numbers():
     text = ProfileListRenderer(numbered=False).render([CharacterProfile("Amber")])
@@ -499,7 +499,7 @@ def test_profile_list_renderer_without_numbers():
     assert "Amber" in text
 
 
-#  search 
+# ---------- search ----------
 
 def test_search_by_text(tmp_path):
     _, presenter = run(tmp_path, ["search pyro"])
@@ -552,7 +552,7 @@ def test_search_unknown_sort_key(tmp_path):
     assert "сортувати можна за" in presenter.output
 
 
-#  import 
+# ---------- import ----------
 
 def write_json(tmp_path, text, name="api.json"):
     file = tmp_path / name
@@ -651,7 +651,7 @@ def test_sample_file_from_repository_can_be_imported(tmp_path):
     assert len(cli.strategy.catalog) == 4 + 7  # 9 у файлі, 2 з них уже є в стартовому наборі
 
 
-#  Портрети та кеш 
+# ---------- Портрети та кеш ----------
 
 AMBER = "https://genshin.jmp.blue/characters/amber/card"
 PNG = b"\x89PNG\r\n\x1a\n" + b"img"
@@ -865,7 +865,7 @@ def test_sample_portrait_files_are_real_png_images():
         assert (folder / name).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
-#  Розмір у зручному вигляді 
+# ---------- Розмір у зручному вигляді ----------
 
 def test_human_size_units():
     from cli.catalog_commands import human_size

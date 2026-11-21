@@ -4,7 +4,7 @@ from core.catalog import CharacterCatalog, default_profiles
 from core.profile import CharacterProfile
 
 
-#  CharacterProfile 
+# ---------- CharacterProfile ----------
 
 def test_profile_trims_and_normalizes_name():
     profile = CharacterProfile("  Hu   Tao ", title=" Boss ")
@@ -53,7 +53,7 @@ def test_profile_from_dict_rejects_broken_records():
         CharacterProfile.from_dict("не словник")
 
 
-#  CharacterCatalog 
+# ---------- CharacterCatalog ----------
 
 def make_catalog():
     return CharacterCatalog([CharacterProfile("Amber"), CharacterProfile("Diluc")])

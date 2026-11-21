@@ -19,7 +19,7 @@ project for an Object-Oriented Programming course.
 
 ## Requirements
 
-Python 3.9 or newer. Tests need `pytest`.
+Python 3.9 or newer. Tests need `pytest`; the graphical interface needs `PyQt6`.
 
 ## Run
 
@@ -43,6 +43,19 @@ import samples/characters_api.json
 search pyro
 search weapon=polearm sort=nation
 ```
+
+## Graphical interface
+
+A desktop window with scrollable character cards (portrait, name, short information), search, filters and sorting.
+It uses the same catalog file and portrait cache as the console version.
+
+```bash
+python3 -m pip install PyQt6
+python3 gui_app.py
+```
+
+To see real portraits without the character service, start the local picture server from the section below,
+then in the window click **Імпорт…**, choose `samples/characters_local.json` and click **Завантажити портрети**.
 
 ## Portrait cache
 
@@ -71,9 +84,11 @@ The second `portraits` reports that every picture is already in the cache. Detai
 ## Project structure
 
 ```
-catalog_app.py          entry point of the character catalog
+catalog_app.py          entry point of the console catalog
+gui_app.py              entry point of the graphical interface (needs PyQt6)
 main.py                 menu application from earlier practicals
 cli/                    presentation layer: CLI facade, commands, renderers
+gui/                    presentation layer: view model and PyQt6 window
 core/                   business logic: CharacterProfile, CharacterCatalog, CharacterApiParser and earlier models
 infra/                  persistence: JSON files, portrait cache, safe writing, console output
 tests/                  automated tests

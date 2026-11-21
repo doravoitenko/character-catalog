@@ -28,13 +28,30 @@ def violations(folder, forbidden):
 # Правило багатошарової архітектури: ядро (бізнес-логіка) не залежить від
 # інтерфейсу й від шару даних, тому його можна використати і в консолі, і в GUI.
 def test_core_does_not_depend_on_cli_or_infra():
-    assert violations("core", {"cli", "infra"}) == []
+    assert violations("core", {"cli", "infra", "gui"}) == []
 
 
 def test_infra_does_not_depend_on_cli_or_core():
-    assert violations("infra", {"cli", "core"}) == []
+    assert violations("infra", {"cli", "core", "gui"}) == []
 
 
 def test_architecture_check_really_sees_imports():
     # Захист від пустої перевірки: у cli/ імпорти ядра точно є
     assert any(module.startswith("core") for _, module in imported_modules("cli"))
+
+
+# ViewModel не має імпортувати жодної бібліотеки вікон: саме тому його можна
+# перевірити тестами без екрана (вікно gui/window.py, навпаки, на PyQt будується)
+def test_viewmodel_does_not_import_a_gui_toolkit():
+    toolkits = {"PyQt6", "PyQt5", "PySide6", "PySide2", "tkinter"}
+
+    found = [module for file, module in imported_modules("gui")
+             if file == "viewmodel.py" and module.split(".")[0] in toolkits]
+
+    assert found == []
+
+
+def test_window_is_the_only_module_that_imports_pyqt():
+    modules = {file for file, module in imported_modules("gui") if module.startswith("PyQt6")}
+
+    assert modules == {"window.py"}

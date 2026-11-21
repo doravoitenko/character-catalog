@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Author** | Dariia Voitenko, group KN-31, Optima College |
-| **Course** | Object-Oriented Programming, Practicals 13, 14 and 15 |
+| **Course** | Object-Oriented Programming, Practicals 13 to 16 |
 | **Topic** | Topic 1: Character Catalog |
 | **Status** | Implemented |
 
@@ -15,14 +15,16 @@ to its artwork), create a character through a dialog, import characters from a J
 in the format of the game API, keep character portraits in a local cache, and save the
 catalog to disk.
 
-This document describes the structure of the whole application. Three parts are described
+This document describes the structure of the whole application. Four parts are described
 in detail:
 
 - the **command line interface** (User Interface category, Practical 13);
 - the **business logic** (Core category, Practical 14): parsing of the API data,
   the catalog rules, and the interface that a future graphical UI will use;
 - the **data persistence** (Persistence category, Practical 15): how the catalog and the
-  portraits are stored, and how the portrait cache reduces requests to the server.
+  portraits are stored, and how the portrait cache reduces requests to the server;
+- the **graphical user interface** (User Interface category, Practical 16): a desktop window with
+  scrollable character cards, built with PyQt6 on top of the same core.
 
 ## 2. Goals and Non-Goals
 
@@ -36,12 +38,14 @@ in detail:
 - Download character portraits into local files and use them as a cache, so that the server
   is asked for each picture only once.
 - Never leave a half-written file: a failure while saving must not destroy existing data.
-- Keep the core independent of the console, files and the network, so that the CLI and a
-  future GUI can share it.
+- Show the catalog in a desktop window as scrollable cards (portrait, name, short information) with search,
+  filters and sorting, and let the user import, add and save characters there.
+- Keep the core independent of the console, files and the network, so that the CLI and the
+  GUI share it.
 
 **Non-goals**
 
-- The graphical interface itself (a later layer, see Rollout Plan).
+- A web or mobile interface, and a graphical interface for the text game.
 - Loading character data from the remote server in this version (the server is unavailable,
   see Constraints).
 - Automatic cache expiry, multi-user access, or a database.
@@ -67,6 +71,9 @@ in detail:
   down. The download and cache code is tested against a real local HTTP server and can be
   demonstrated with one (see section 8.7). The first caching attempt against the real service
   will work as soon as it is back online.
+- The window needs the third-party library PyQt6 (`python3 -m pip install PyQt6`); the console version needs
+  nothing but Python. While the real service is down, a character whose portrait was never cached is drawn
+  with a grey placeholder instead of a picture.
 - The catalog ships with a built-in starter set of characters (stubs), which the
   assignment explicitly allows. Image links in it point to the same service.
 - Character names are unique (case-insensitive, extra spaces ignored).
@@ -95,8 +102,8 @@ Persistence options are compared separately in section 8.2.
  ------------------          --------------------          -----------------
  cli/ (CLI, commands,   -->  core/ (CharacterProfile,      infra/ (CatalogStorage,
  renderers, graphic)         CharacterCatalog,              JsonFileSource,
- [future: GUI]               CharacterApiParser)            ImageCache, HttpImageFetcher,
-                                                            write_atomic, display)
+ gui/ (view model,           CharacterApiParser)            ImageCache, HttpImageFetcher,
+ window)                                                    write_atomic, display)
 
  The presentation layer depends on the core, never the other way round.
  The core does not import the interface or the persistence layer (checked by a test).
@@ -125,6 +132,9 @@ The entry point `catalog_app.py` is the only place where the layers are wired to
 | `write_atomic` | persistence | Writes a file so that a failure never leaves it half-written. |
 | `ImageCache`, `CachedImage`, `CacheStats` | persistence | Disk cache of portraits: lookup, download on a miss, refresh, clear, statistics. |
 | `HttpImageFetcher`, `FetchedImage`, `ImageError` | persistence | Downloads one picture over HTTP and validates it; the only code that touches the network. |
+| `download_all`, `BatchResult` | persistence | Batch download of portraits with the per-server give-up rule; shared by the CLI and the GUI. |
+| `CatalogViewModel`, `CardViewModel` | presentation (GUI) | State of the window (search, filters, sort, status) and the user actions; prepares ready-to-show card data and notifies the window. Imports no GUI toolkit. |
+| `MainWindow`, `AddCharacterDialog` | presentation (GUI) | PyQt6 view: draws the cards, passes events to the view model. |
 
 ### 6.3 Class diagram (presentation layer)
 
@@ -195,6 +205,8 @@ classDiagram
 | **Template Method** | `CommandStrategy.exec_command` | Fixed order of steps; subclasses only decide how to create a command. |
 | **Mapper** | `CharacterApiParser` | Translates the external format into the domain model in one place. |
 | **Read-through cache** (an architectural approach, not a GoF pattern) | `ImageCache` | One place decides whether a picture comes from disk or from the network. |
+| **MVVM** | `CatalogViewModel` and `MainWindow` | The window only displays what the view model prepares, so all screen logic is testable without a screen. |
+| **Observer** | `CatalogViewModel.subscribe` | The view model notifies the window after every change; the window does not poll it. |
 
 ## 7. Business Logic (Core)
 
@@ -349,14 +361,14 @@ again, only the first step changes (a web client instead of a file); the parser 
 
 ### 7.6 What the graphical interface gets
 
-A GUI needs no new business logic, only a presentation layer on top of these calls:
+A GUI needs no new business logic, only a presentation layer on top of these calls (this is exactly how the window in section 9 is built):
 
 | GUI element | Core or persistence call |
 |---|---|
 | Character list (with search box, filters and sort selector) | `catalog.query(CatalogFilter(text=..., vision=..., weapon=..., nation=..., sort_by=...))` |
 | Filter drop-down lists | `catalog.values_of("vision")`, `"weapon"`, `"nation"` |
 | Open a character | `catalog.find(name)` or `catalog.get_by_number(n)` |
-| Show a portrait | `image_cache.get(profile.image_url).path`, a local file that a GUI can load directly |
+| Show a portrait | `image_cache.find(profile.image_url)`, the local file if it is cached (never touches the network); `download_all` fills the cache on request |
 | Add a character from a form | `CharacterProfile(...)` then `catalog.add(profile)`; invalid data raises `ValueError` with a readable message |
 | Load from the server | `CharacterApiParser().parse_text(response_text)` then `catalog.merge(result.profiles)` |
 
@@ -538,8 +550,9 @@ A refresh that fails keeps the old file.
 served from the cache, downloaded, failed.
 
 **Layering.** The cache lives entirely in the persistence layer and knows nothing about characters. It receives a URL
-and a fetcher. The core never touches the network or the disk. A graphical interface will call
-`image_cache.get(url).path` and load the returned local file.
+and a fetcher. The core never touches the network or the disk. The window draws portraits
+with `image_cache.find(url)` (cached files only, never the network) and downloads with `download_all` only when the user
+presses the button.
 
 ### 8.6 Limitations and trade-offs
 
@@ -571,7 +584,171 @@ error handling), the second reports that they are already in the cache, and `cac
 terminal 1 shows that each picture was requested only once. The characters of the starter set point to the real
 service and fail while it is down; after three failures in a row their server is skipped.
 
-## 9. Command Line Interface
+## 9. Graphical User Interface (Presentation layer, second interface)
+
+### 9.1 Choice of technology
+
+The assignment asks for a native window application. Options for Python:
+
+| Option | Verdict |
+|---|---|
+| **PyQt6** | **Chosen.** Named in the assignment, a real native window on every operating system, easy composite widgets (cards), reads PNG, JPEG and WebP, scroll areas included. Installed with one command. |
+| Tkinter | Rejected: ships with Python, but the Python 3.9 that comes with Xcode on macOS has the old Tk 8.5, which cannot read PNG pictures and is unreliable. |
+| Web page (HTML and a local server) | Rejected: allowed by the assignment as an alternative, but it needs a separate Web API layer and is not a window application. |
+
+The interface is optional: the console version keeps working without PyQt6.
+
+### 9.2 Window structure
+
+A GUI is a tree of widgets, and every element is a window of its own. The window of this application:
+
+```
+MainWindow
+└── central widget (vertical layout)
+    ├── toolbar row
+    │   ├── QLineEdit    search box
+    │   ├── QComboBox    filter "vision"
+    │   ├── QComboBox    filter "weapon"
+    │   ├── QComboBox    filter "nation"
+    │   └── QComboBox    sort order
+    ├── QScrollArea      scrollable list
+    │   └── container widget
+    │       ├── QLabel   "nothing found" message (hidden while there are cards)
+    │       └── QFrame   one card per character (repeated)
+    │           ├── QLabel   portrait (picture or grey placeholder)
+    │           └── text column: QLabel name, QLabel title, QLabel "vision · weapon · nation"
+    ├── button row: QPushButton x 5
+    └── QStatusBar       message on the left, "Shown N of M" on the right
+
+AddCharacterDialog (QDialog)
+├── QFormLayout with six QLineEdit
+└── QDialogButtonBox (OK, Cancel)
+```
+
+The basic elements from the lecture are all present: text labels (name, title, counters), text boxes (search, form fields),
+buttons, and pictures (portraits).
+
+### 9.3 MVVM: how the window is connected to the data
+
+| Role | Class | Responsibility |
+|---|---|---|
+| Model | `CharacterCatalog`, `CharacterProfile`, `ImageCache` | The data and its rules (core and persistence layers). Unchanged. |
+| ViewModel | `CatalogViewModel`, `CardViewModel` | Holds the state of the screen (search text, filters, sort order, status message) and performs the user actions. Produces ready-to-show cards. |
+| View | `MainWindow`, `AddCharacterDialog` | Draws what the view model gives and forwards the events of the user. Contains no rules. |
+
+```mermaid
+classDiagram
+    class MainWindow {
+        +refresh()
+        +download_portraits()
+        +import_file()
+        +add_character()
+        +reload()
+    }
+    class AddCharacterDialog {
+        +values()
+    }
+    class CatalogViewModel {
+        +cards()
+        +summary
+        +set_search(text)
+        +set_filter(field, value)
+        +set_sort(key)
+        +download_portraits()
+        +import_file(path)
+        +add_character(values)
+        +save()
+        +reload()
+        +subscribe(listener)
+    }
+    class CardViewModel {
+        +name
+        +subtitle
+        +badges
+        +portrait_path
+    }
+    MainWindow --> CatalogViewModel : binds to
+    MainWindow ..> AddCharacterDialog : opens
+    CatalogViewModel ..> CardViewModel : creates
+    CatalogViewModel --> CharacterCatalog
+    CatalogViewModel --> ImageCache
+```
+
+The binding is done with the Observer pattern: the window calls `subscribe(self.refresh)` once, and the view model calls
+all subscribers after every change of its state. The view model imports no GUI toolkit (a test enforces this), so
+all screen logic can be tested without a screen. Only `gui/window.py` imports PyQt6 (also enforced by a test).
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant W as MainWindow
+    participant V as CatalogViewModel
+    participant K as CharacterCatalog
+    participant I as ImageCache
+    U->>W: types amb in the search box
+    W->>V: set_search
+    V-->>W: notify, window calls refresh
+    W->>V: cards
+    V->>K: query with the current filter
+    K-->>V: matching profiles
+    V->>I: find the cached file for each profile
+    I-->>V: local file or nothing
+    V-->>W: list of CardViewModel
+    W->>W: rebuild the card widgets
+```
+
+### 9.4 Event handling
+
+The window follows the event-driven model: a method is subscribed to each widget event.
+
+| Event | Handler | View model call | Result |
+|---|---|---|---|
+| Text changed in the search box | connected directly | `set_search(text)` | Cards are filtered |
+| Selection changed in a filter drop-down | `_on_filter_changed` | `set_filter(field, value)` | Cards are filtered |
+| Selection changed in the sort drop-down | `_on_sort_changed` | `set_sort(key)` | Cards are reordered |
+| Click "Завантажити портрети" | `download_portraits` | `download_portraits()` | Portraits are downloaded into the cache, cards show them |
+| Click "Імпорт…" | `import_file` (file dialog) | `import_file(path)` | Characters are added; counts shown in the status bar |
+| Click "Додати персонажа…" | `add_character` (form dialog) | `add_character(values)` | On invalid data the reason is shown and the form stays open |
+| Click "Оновити з файлу" | `reload` (asks first if there are unsaved changes) | `reload()` | The catalog is re-read from the file |
+| Click "Зберегти" | connected directly | `save()` | The catalog is written to the file |
+| Closing the window | `closeEvent` | `has_unsaved_changes`, `save()` | Asks Save, Discard or Cancel when there are unsaved changes |
+
+The text on the screen is in Ukrainian, like in the console version.
+
+### 9.5 Behaviour and decisions
+
+- **Drawing never uses the network.** A card gets its portrait only from the cache (`ImageCache.find`). Pictures are downloaded
+  only when the user presses the button, so the window opens instantly even when the server is down.
+- **Placeholder.** A character without a cached portrait gets a grey tile with a text instead of a picture.
+- **Filter lists follow the data.** Drop-downs are rebuilt when the catalog changes (import, add, reload). If the chosen filter value
+  no longer exists, the filter is reset so that the list does not look empty without a reason.
+- **Shared data.** The window and the console use the same `catalog.json` and the same `portraits` folder, so a character created in one
+  is visible in the other after saving.
+- **Protection from losing work.** The window asks before closing or reloading when there are unsaved changes.
+- **Reuse.** Parsing, merging, searching, sorting, storage, cache and the batch download (`download_all`) are the same code as in the
+  console version. The console command `portraits` was refactored to use the same `download_all` instead of keeping a copy.
+
+### 9.6 Limitations
+
+- Portraits are downloaded in the same thread as the window, so the window freezes for the time of the download (a wait cursor is shown).
+  With the give-up rule of section 8.5 a dead server costs at most three timeouts.
+- All cards are rebuilt after every change. This is fine for tens of characters; thousands would need a virtualized list.
+- Characters cannot be edited or deleted in the window, only added.
+- Window text is not translated; only Ukrainian is provided.
+
+### 9.7 Running
+
+```
+python3 -m pip install PyQt6
+python3 gui_app.py
+```
+
+Demonstration without the real server (see also section 8.7): start `python3 -m http.server 8000` in `samples/portraits`,
+run `python3 gui_app.py`, click **Імпорт…** and choose `samples/characters_local.json`, then click **Завантажити портрети**.
+The three local characters show real pictures; the others show the placeholder. Pressing the button again changes nothing on the
+server: the log of the local server lists every picture only once.
+
+## 10. Command Line Interface
 
 Start the application: `python3 catalog_app.py`
 
@@ -599,27 +776,27 @@ Examples: `search pyro`, `search bow nation=liyue sort=name`, `import samples/ch
 - New command set (for example for a text game): subclass `CommandStrategy` and pass it to `cli.use_strategy(...)`.
 - New output format: subclass `Renderer` and pass it to `cli.display(...)`.
 
-## 10. API / Endpoints
+## 11. API / Endpoints
 
 There are no network endpoints in this version. The public programming interface of the core
 is described in section 7.6; the one of the CLI is `CLI.use_strategy(strategy)`,
 `CLI.exec_command(raw)` and `CLI.display(obj, renderer)`. The application is a client of the
 character service: it requests pictures with `HTTP GET` (section 8.5).
 
-## 11. Rollout Plan
+## 12. Rollout Plan
 
 1. **Phase 1 (Practical 13):** console catalog with local JSON storage and starter data.
 2. **Phase 2 (Practical 14):** parser for the API format, search, filters, sorting, import from a file.
-3. **Phase 3 (Practical 15, this version):** portrait download and disk cache, safe file writing, documented persistence.
+3. **Phase 3 (Practical 15):** portrait download and disk cache, safe file writing, documented persistence.
 4. **Phase 4:** load characters from the remote API: a web client (`WebApiClient` already exists)
    feeds `CharacterApiParser.parse_text`; nothing else changes.
-5. **Phase 5:** graphical interface as a second presentation layer on top of the same core and cache.
+5. **Phase 5 (Practical 16, this version):** desktop window (PyQt6) as a second presentation layer on top of the same core and cache.
 6. **Phase 6 (optional):** text game as another command set (`CommandStrategy`) and its own business logic.
 
 No data migration is needed: the catalog file has a single top-level key and can be extended, and the cache can be
 deleted and rebuilt at any time.
 
-## 12. Test Plan
+## 13. Test Plan
 
 - Automated tests are written with `pytest` and live in `tests/`.
 - The console is replaced by a fake `Presenter` with scripted answers, and the network by a fake fetcher,
@@ -635,19 +812,26 @@ deleted and rebuilt at any time.
   404, empty body, oversized body, missing content type, forbidden address schemes, unreachable server).
 - An end-to-end test runs the `portrait` command twice through the whole stack and checks that the server saw
   only one request and that the file on disk equals the picture.
+- The view model, which holds all the logic of the window, is tested without any window: cards and their data, search, filters and
+  sorting, the observer notifications, portrait download, import, adding with invalid data, saving, reloading, filter reset, and
+  data shared with the console version.
+- The window itself has smoke tests (cards per character, search box, filter and sort drop-downs, placeholder and real portraits,
+  status bar, the add dialog). They run in the `offscreen` mode when PyQt6 is installed and are skipped otherwise.
+- The batch download rule and the architecture rules (the view model imports no toolkit, only the window imports PyQt6) are tested too.
 - Manual check: follow section 8.7, then run `python3 catalog_app.py`, `import samples/characters_api.json`,
-  `search pyro`, `create`, `save`, `exit`, start again and run `list`.
+  `search pyro`, `create`, `save`, `exit`, start again and run `list`. Then run `python3 gui_app.py` and follow section 9.7.
 
 Run all tests: `python3 -m pytest`
 
-## 13. Appendix
+## 14. Appendix
 
 - Lecture 10 (project design) and the lectures on behavioural patterns.
-- Practical 13 (command line interface), 14 (business logic) and 15 (data persistence) assignments.
+- Practical 13 (command line interface), 14 (business logic), 15 (data persistence) and 16 (graphical interface) assignments.
+- PyQt6 and its examples, named in the Practical 16 assignment.
 - `samples/characters_api.json`: sample data in the API format.
 - `samples/characters_local.json` and `samples/portraits/`: sample characters and pictures for the local cache demonstration.
 
-## 14. Review Sign-Off
+## 15. Review Sign-Off
 
 | Role | Name | Date |
 |---|---|---|

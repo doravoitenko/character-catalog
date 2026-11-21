@@ -18,7 +18,7 @@ def names(profiles):
     return [p.name for p in profiles]
 
 
-#  query: пошук 
+# ---------- query: пошук ----------
 
 def test_query_without_criteria_returns_everyone_sorted_by_name():
     assert names(make_catalog().query()) == ["Amber", "Hu Tao", "Traveler", "Venti", "Xiao"]
@@ -48,7 +48,7 @@ def test_query_no_matches_returns_empty_list():
     assert make_catalog().query(CatalogFilter(text="нічого")) == []
 
 
-#  query: фільтри 
+# ---------- query: фільтри ----------
 
 def test_query_filters_by_each_field():
     catalog = make_catalog()
@@ -72,7 +72,7 @@ def test_query_empty_filter_values_mean_any():
     assert len(make_catalog().query(CatalogFilter(vision="  ", weapon=""))) == 5
 
 
-#  query: сортування 
+# ---------- query: сортування ----------
 
 def test_query_sorts_by_other_fields_then_by_name():
     catalog = make_catalog()
@@ -101,7 +101,7 @@ def test_query_does_not_change_catalog_order():
     assert names(catalog.all()) == ["Amber", "Venti", "Hu Tao", "Xiao", "Traveler"]
 
 
-#  values_of 
+# ---------- values_of ----------
 
 def test_values_of_returns_sorted_distinct_non_empty_values():
     catalog = make_catalog()
@@ -120,7 +120,7 @@ def test_values_of_rejects_unknown_field():
         make_catalog().values_of("title")
 
 
-#  merge 
+# ---------- merge ----------
 
 def test_merge_adds_new_and_skips_existing():
     catalog = make_catalog()

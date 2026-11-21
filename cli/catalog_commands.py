@@ -1,10 +1,9 @@
-from urllib.parse import urlparse
-
 from cli.menu_commands import Command
 from cli.renderers import CommandListRenderer, ProfileListRenderer, ProfileRenderer
 from core.api_parser import CharacterApiParser
 from core.catalog import FILTER_FIELDS, CatalogFilter
 from core.profile import CharacterProfile
+from infra.image_batch import download_all
 from infra.image_fetcher import ImageError
 from infra.json_source import JsonFileSource
 
@@ -144,41 +143,19 @@ class PortraitsCommand(CatalogCommand):
     usage = "portraits"
     description = "зберегти в кеш портрети всіх персонажів"
 
-    # Після стількох невдач поспіль сервер вважається недоступним, і його решту
-    # персонажів пропускаємо (щоб не чекати таймаут для кожного). Інші сервери
-    # це не зачіпає.
-    MAX_FAILURES_IN_A_ROW = 3
-
     def execute(self):
         if not self.require_images():
             return
-        downloaded = from_cache = failed = skipped = no_link = 0
-        failures_by_host = {}
-        for profile in self.catalog.all():
-            if not profile.image_url:
-                no_link += 1
-                continue
-            host = urlparse(profile.image_url).netloc
-            if failures_by_host.get(host, 0) >= self.MAX_FAILURES_IN_A_ROW:
-                skipped += 1
-                continue
-            try:
-                result = self.images.get(profile.image_url)
-            except ImageError as error:
-                failed += 1
-                failures_by_host[host] = failures_by_host.get(host, 0) + 1
-                self.cli.error(f"{profile.name}: {error}")
-                if failures_by_host[host] == self.MAX_FAILURES_IN_A_ROW:
-                    self.cli.show(f"Сервер {host} недоступний, решту його персонажів пропущено.")
-                continue
-            failures_by_host[host] = 0
-            if result.from_cache:
-                from_cache += 1
-            else:
-                downloaded += 1
+        items = [(profile.name, profile.image_url) for profile in self.catalog.all()]
+        result = download_all(self.images, items)
+        for label, message in result.errors:
+            self.cli.error(f"{label}: {message}")
+        for host in result.dead_hosts:
+            self.cli.show(f"Сервер {host} недоступний, решту його персонажів пропущено.")
         self.cli.success(
-            f"Завантажено: {downloaded}, уже були в кеші: {from_cache}, помилок: {failed}, "
-            f"пропущено (сервер недоступний): {skipped}, без посилання: {no_link}."
+            f"Завантажено: {result.downloaded}, уже були в кеші: {result.from_cache}, "
+            f"помилок: {result.failed}, пропущено (сервер недоступний): {result.skipped}, "
+            f"без посилання: {result.no_link}."
         )
 
 

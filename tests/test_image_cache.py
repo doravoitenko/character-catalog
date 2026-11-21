@@ -13,7 +13,7 @@ def make_cache(tmp_path, images=None):
     return ImageCache(tmp_path / "cache", fetcher), fetcher
 
 
-#  Основна схема: завантажити один раз, далі брати з диска 
+# ---------- Основна схема: завантажити один раз, далі брати з диска ----------
 
 def test_first_get_downloads_and_saves_file(tmp_path):
     cache, fetcher = make_cache(tmp_path)
@@ -80,7 +80,7 @@ def test_unicode_url_is_supported(tmp_path):
     assert cache.get(url).path.read_bytes() == PNG
 
 
-#  Розширення файлу 
+# ---------- Розширення файлу ----------
 
 def test_extension_follows_content_type(tmp_path):
     cases = {
@@ -100,7 +100,7 @@ def test_extension_follows_content_type(tmp_path):
         assert cache.get(URL).path.suffix == extension
 
 
-#  find / is_cached 
+# ---------- find / is_cached ----------
 
 def test_is_cached_before_and_after(tmp_path):
     cache, _ = make_cache(tmp_path)
@@ -133,7 +133,7 @@ def test_foreign_file_with_similar_name_is_ignored(tmp_path):
     assert cache.find(URL) is None
 
 
-#  Помилки 
+# ---------- Помилки ----------
 
 def test_download_failure_raises_and_stores_nothing(tmp_path):
     cache, _ = make_cache(tmp_path, images={})
@@ -168,7 +168,7 @@ def test_unwritable_cache_folder_is_reported_as_image_error(tmp_path):
     assert cache.failures == 1
 
 
-#  refresh 
+# ---------- refresh ----------
 
 def test_refresh_downloads_again_and_replaces_file(tmp_path):
     cache, fetcher = make_cache(tmp_path)
@@ -204,7 +204,7 @@ def test_failed_refresh_keeps_old_file(tmp_path):
     assert old.read_bytes() == PNG
 
 
-#  clear і stats 
+# ---------- clear і stats ----------
 
 def test_clear_removes_only_cache_files(tmp_path):
     other = "https://example.com/b"

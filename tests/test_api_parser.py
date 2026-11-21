@@ -13,7 +13,7 @@ FULL = {
 }
 
 
-#  slugify 
+# ---------- slugify ----------
 
 def test_slugify_builds_api_style_id():
     assert slugify("Hu Tao") == "hu-tao"
@@ -25,7 +25,7 @@ def test_slugify_non_latin_name_gives_empty_slug():
     assert slugify("Аліса") == ""
 
 
-#  parse_character 
+# ---------- parse_character ----------
 
 def test_parse_character_maps_all_fields():
     profile = CharacterApiParser().parse_character(FULL)
@@ -101,7 +101,7 @@ def test_parse_error_is_a_value_error():
     assert issubclass(ParseError, ValueError)
 
 
-#  parse 
+# ---------- parse ----------
 
 def test_parse_list_of_objects():
     result = CharacterApiParser().parse([{"name": "A"}, {"name": "B"}])
@@ -142,7 +142,7 @@ def test_parse_rejects_wrong_top_level_type():
             CharacterApiParser().parse(data)
 
 
-#  parse_text 
+# ---------- parse_text ----------
 
 def test_parse_text_reads_json_text():
     result = CharacterApiParser().parse_text('[{"name": "Amber", "vision": "Pyro"}]')
@@ -161,7 +161,7 @@ def test_parse_text_keeps_ukrainian_letters():
     assert result.profiles[0].title == "Героїня"
 
 
-#  Явне посилання на картинку 
+# ---------- Явне посилання на картинку ----------
 
 def test_parse_character_prefers_explicit_image_url():
     profile = CharacterApiParser().parse_character({"name": "Amber", "image_url": "http://localhost:8000/a.png"})
