@@ -1,0 +1,31 @@
+Character Catalog: installation (macOS)
+
+1. Drag "Character Catalog" onto the "Applications" folder in this window.
+2. Open it from Applications (or Launchpad).
+
+First launch
+------------
+The application is not signed with a paid Apple developer certificate, so macOS may refuse to
+open it the first time. Do one of these:
+
+  * Right-click (or Control-click) "Character Catalog" in Applications, choose "Open",
+    then click "Open" in the dialog. This is needed only once.
+
+  * Or, if macOS says the application is damaged, run this in Terminal:
+        xattr -dr com.apple.quarantine "/Applications/Character Catalog.app"
+
+Your data
+---------
+The catalog and the downloaded portraits are stored in
+    ~/Library/Application Support/CharacterCatalog
+They are kept when you update or delete the application.
+
+Try it with sample data
+-----------------------
+This image contains a "samples" folder. In the application click "Імпорт…" and choose
+samples/characters_api.json to add more characters.
+
+Uninstall
+---------
+Drag "Character Catalog" from Applications to the Trash. To remove your data as well,
+delete the folder shown above.

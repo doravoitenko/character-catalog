@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Author** | Dariia Voitenko, group KN-31, Optima College |
-| **Course** | Object-Oriented Programming, Practicals 13 to 16 |
+| **Course** | Object-Oriented Programming, Practicals 13 to 17 |
 | **Topic** | Topic 1: Character Catalog |
 | **Status** | Implemented |
 
@@ -15,7 +15,7 @@ to its artwork), create a character through a dialog, import characters from a J
 in the format of the game API, keep character portraits in a local cache, and save the
 catalog to disk.
 
-This document describes the structure of the whole application. Four parts are described
+This document describes the structure of the whole application. Five parts are described
 in detail:
 
 - the **command line interface** (User Interface category, Practical 13);
@@ -24,7 +24,9 @@ in detail:
 - the **data persistence** (Persistence category, Practical 15): how the catalog and the
   portraits are stored, and how the portrait cache reduces requests to the server;
 - the **graphical user interface** (User Interface category, Practical 16): a desktop window with
-  scrollable character cards, built with PyQt6 on top of the same core.
+  scrollable character cards, built with PyQt6 on top of the same core;
+- the **deployment** (Practical 17): how the application is packaged into an installable macOS
+  application and delivered to users.
 
 ## 2. Goals and Non-Goals
 
@@ -40,6 +42,8 @@ in detail:
 - Never leave a half-written file: a failure while saving must not destroy existing data.
 - Show the catalog in a desktop window as scrollable cards (portrait, name, short information) with search,
   filters and sorting, and let the user import, add and save characters there.
+- Let users install and start the application without Python and without a terminal, and keep
+  their data when the application is updated or removed.
 - Keep the core independent of the console, files and the network, so that the CLI and the
   GUI share it.
 
@@ -49,6 +53,7 @@ in detail:
 - Loading character data from the remote server in this version (the server is unavailable,
   see Constraints).
 - Automatic cache expiry, multi-user access, or a database.
+- Code signing and notarization, installers for Windows and Linux, automatic updates (see section 10.9).
 
 ## 3. Assumptions
 
@@ -74,6 +79,7 @@ in detail:
 - The window needs the third-party library PyQt6 (`python3 -m pip install PyQt6`); the console version needs
   nothing but Python. While the real service is down, a character whose portrait was never cached is drawn
   with a grey placeholder instead of a picture.
+- The delivered builds are for macOS only and are not signed with a paid developer certificate (section 10.9).
 - The catalog ships with a built-in starter set of characters (stubs), which the
   assignment explicitly allows. Image links in it point to the same service.
 - Character names are unique (case-insensitive, extra spaces ignored).
@@ -403,7 +409,8 @@ are described in section 8.
 ### 8.1 What is stored and where
 
 Everything that must survive a restart lives in the persistence layer. By default the
-files are created in the working directory, next to each other.
+files are created in the working directory, next to each other. The installed application uses the
+user data folder of the operating system instead (section 10.5).
 
 | Data | Format | Location | Written | Read |
 |---|---|---|---|---|
@@ -455,10 +462,10 @@ is next to the catalog file). Both are listed in `.gitignore`, because they are 
 be committed. The paths are passed in from the composition root (`build_cli(presenter, storage_path, ..., images_dir)`),
 so changing them needs no other code change.
 
-The same material recommends the special application-data folders of the operating system (`AppData` on Windows,
-a dot-folder in the home directory on Linux and macOS) for installed programs. They were not chosen
-because this is a course project that runs from its own folder, and the files should be easy to find,
-inspect and delete. Moving to such a folder later is a one-line change in the composition root.
+The same material recommends the special application-data folders of the operating system for installed programs.
+They are used by the **installed application** (section 10.5): a program started by a double click has no usable
+working directory, so it keeps its data in the standard folder of the user. Runs from the source code keep the files
+in the working directory, which makes them easy to find, inspect and delete while developing.
 
 ### 8.4 Safe writing
 
@@ -748,7 +755,151 @@ run `python3 gui_app.py`, click **Імпорт…** and choose `samples/characte
 The three local characters show real pictures; the others show the placeholder. Pressing the button again changes nothing on the
 server: the log of the local server lists every picture only once.
 
-## 10. Command Line Interface
+## 10. Deployment
+
+### 10.1 Delivery options
+
+The assignment lists four ways to deliver an application:
+
+| Way | Fits this project? | Decision |
+|---|---|---|
+| Source code (the user clones the repository and builds) | Possible, but needs Python and `pip install` | Kept for developers and for the reviewer (section 10.4) |
+| **Compiled files** (a ready-to-run program) | Yes: PyInstaller packs the Python interpreter, the Qt libraries and the project into one application | **Chosen** for ordinary users |
+| **Installer** | On macOS the usual form is a disk image (DMG) that holds the application and a shortcut to the Applications folder | **Chosen**, built from the compiled files |
+| Marketplace (App Store) | Needs a paid developer account, signing and review | Rejected |
+
+### 10.2 What is delivered
+
+| Artifact | File | For whom |
+|---|---|---|
+| Window application in an installer image | `CharacterCatalog-<version>-mac-<arch>.dmg` | Ordinary users |
+| The same application as an archive | `CharacterCatalog-<version>-mac-<arch>.zip` | Users who prefer an archive |
+| Console tool (one executable) | `catalog-cli-<version>-mac-<arch>.zip` | Users of the terminal |
+| Checksums of the three files | `SHA256SUMS.txt` | Verification of the download |
+| Source code | the repository | Developers |
+
+`<arch>` is `arm64` (Apple Silicon) or `x86_64` (Intel): a build runs on the kind of processor it was built on.
+The files are published as a GitHub release (section 10.8).
+
+### 10.3 Structure of the delivered package
+
+Everything the application needs is inside one application bundle, so the user needs no Python and no libraries:
+
+```
+Character Catalog.app/
+└── Contents/
+    ├── Info.plist                  name, identifier and settings of the application
+    ├── MacOS/Character Catalog     the launcher that starts the embedded interpreter
+    └── Frameworks, Resources       embedded Python, the PyQt6 and Qt libraries,
+                                    and the modules of this project (cli, core, infra, gui)
+```
+
+The user data is kept apart from the application, in a folder of the user:
+
+```
+~/Library/Application Support/CharacterCatalog/
+├── catalog.json                    the character catalog (section 8)
+└── portraits/                      the cache of downloaded portraits (section 8.5)
+```
+
+Because of this separation, dragging the application to the Trash or replacing it with a new version never destroys user data.
+
+The DMG image contains the application, a shortcut to the **Applications** folder (to drag the application onto),
+the `samples` folder with example data and `INSTALL.txt` with the installation instructions.
+
+### 10.4 Dependencies and additional build steps
+
+| Needed for | What |
+|---|---|
+| Running the delivered application | Nothing: Python and Qt are inside the bundle |
+| Running from source | Python 3.9 or newer and `PyQt6` (`pip install -r requirements.txt`); the console version needs no packages |
+| Building the application | A Mac, Python 3.9 or newer, the packages of `requirements.txt` and `PyInstaller` (`requirements-build.txt`) |
+
+Steps to build:
+
+```
+python3 -m pip install -r requirements.txt -r requirements-build.txt
+bash packaging/build_mac.sh
+```
+
+Nothing else has to be done by hand. The script and the installation text live in `packaging/`, the name and the version of the
+application in `app_info.py`.
+
+### 10.5 Where the data is stored
+
+A program started by a double click from Finder has no writable "current folder", so the installed application must not
+save its files there. It uses the standard folder of the user (code in `infra/app_dirs.py`):
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/CharacterCatalog` |
+| Windows | `%APPDATA%\CharacterCatalog` |
+| Linux | `$XDG_DATA_HOME/CharacterCatalog`, or `~/.local/share/CharacterCatalog` |
+
+Rules for choosing the catalog file (`default_storage_path`):
+
+1. A path given on the command line (`catalog-cli my.json`) is always used.
+2. The environment variable `CHARACTER_CATALOG_HOME`, if set, names the data folder on any system.
+3. The delivered application uses the folder of the table above.
+4. A run from the source code (`python3 catalog_app.py`) keeps `catalog.json` in the current folder, as before.
+
+The portraits folder is always next to the catalog file, so the console tool and the window of the installed application share
+the same data. Folder paths for Windows and Linux are implemented and unit-tested, but no builds are delivered for those systems.
+
+### 10.6 Build process
+
+```mermaid
+flowchart TD
+    A[Run packaging/build_mac.sh] --> B[Run all tests]
+    B -- failed --> X[Stop, nothing is built]
+    B -- passed --> C[Build Character Catalog.app with PyInstaller]
+    C --> D[Build catalog-cli with PyInstaller]
+    D --> E[Smoke test of catalog-cli]
+    E --> F[Start the window for a few seconds]
+    F --> G[Create the DMG, the ZIP archives and the checksums]
+    G --> H[Release files in dist/]
+```
+
+Notes on the choices made:
+
+- The tests run first, so a broken program is never packaged.
+- `--windowed` makes PyInstaller produce a real `.app` bundle without a terminal window; `--onefile` produces the console tool as a
+  single executable; `--exclude-module tkinter` removes an unused module to keep the size down.
+- The console tool does not import the window module, so it contains no Qt and is much smaller than the application.
+- The smoke tests use a temporary data folder (`CHARACTER_CATALOG_HOME`), so building never touches the data of the person who builds.
+
+### 10.7 Verification
+
+- **Automated tests** (`tests/test_deployment.py`): data folders for every system, the rules of 10.5, the command line (`--version`,
+  a catalog path, the argument that Finder adds), the version format, the syntax of the build script and the presence of its stages,
+  and the installation text.
+- **Smoke tests inside the build script:** the console tool lists the starter characters and creates its data file in the given
+  folder; the application bundle starts and keeps running for six seconds.
+- **Manual check of the delivered file** (on a Mac that has not built it): open the DMG, drag the application to Applications,
+  open it (first launch: right-click, Open), add a character, press Save, quit, start again and see that the character is still there;
+  press Import and choose `samples/characters_api.json`.
+
+### 10.8 Release process
+
+1. Raise `VERSION` in `app_info.py` (semantic version `major.minor.patch`).
+2. Run `bash packaging/build_mac.sh`; copy nothing by hand.
+3. On GitHub create a release with the tag `v<version>` and attach the three files from `dist/` and `SHA256SUMS.txt`.
+4. Write the release notes: what is new, which Mac the files are for (`arm64` or `x86_64`), and how to open the application the first time.
+
+Build results are not committed to the repository (`build/`, `dist/` are in `.gitignore`); the releases hold them.
+
+### 10.9 Limitations
+
+- **macOS only.** A build can only be produced on the system it is built for; Windows and Linux packages would need a build on those systems
+  (for example with GitHub Actions). Only the data folder logic is prepared for them.
+- **Not signed or notarized.** Apple requires a paid developer account for that, so macOS shows a warning at the first launch.
+  The user opens the application once with right-click and Open (or removes the quarantine mark with the `xattr` command given in `INSTALL.txt`).
+- **Processor type.** A build made on Apple Silicon does not run on an Intel Mac and the other way round.
+- **Size.** The application contains Python and Qt, so it is tens of megabytes.
+- **No automatic updates.** A new version is installed by replacing the application; the data stays.
+- **Start of the console tool.** The single-file executable unpacks itself on every start, so it starts a little slower.
+
+## 11. Command Line Interface
 
 Start the application: `python3 catalog_app.py`
 
@@ -776,27 +927,29 @@ Examples: `search pyro`, `search bow nation=liyue sort=name`, `import samples/ch
 - New command set (for example for a text game): subclass `CommandStrategy` and pass it to `cli.use_strategy(...)`.
 - New output format: subclass `Renderer` and pass it to `cli.display(...)`.
 
-## 11. API / Endpoints
+## 12. API / Endpoints
 
 There are no network endpoints in this version. The public programming interface of the core
 is described in section 7.6; the one of the CLI is `CLI.use_strategy(strategy)`,
 `CLI.exec_command(raw)` and `CLI.display(obj, renderer)`. The application is a client of the
 character service: it requests pictures with `HTTP GET` (section 8.5).
 
-## 12. Rollout Plan
+## 13. Rollout Plan
 
 1. **Phase 1 (Practical 13):** console catalog with local JSON storage and starter data.
 2. **Phase 2 (Practical 14):** parser for the API format, search, filters, sorting, import from a file.
 3. **Phase 3 (Practical 15):** portrait download and disk cache, safe file writing, documented persistence.
 4. **Phase 4:** load characters from the remote API: a web client (`WebApiClient` already exists)
    feeds `CharacterApiParser.parse_text`; nothing else changes.
-5. **Phase 5 (Practical 16, this version):** desktop window (PyQt6) as a second presentation layer on top of the same core and cache.
-6. **Phase 6 (optional):** text game as another command set (`CommandStrategy`) and its own business logic.
+5. **Phase 5 (Practical 16):** desktop window (PyQt6) as a second presentation layer on top of the same core and cache.
+6. **Phase 6 (Practical 17, this version):** packaging for macOS (application bundle, DMG installer, console tool), a user data
+   folder for the installed application, a GitHub release.
+7. **Phase 7 (optional):** text game as another command set (`CommandStrategy`) and its own business logic.
 
 No data migration is needed: the catalog file has a single top-level key and can be extended, and the cache can be
 deleted and rebuilt at any time.
 
-## 13. Test Plan
+## 14. Test Plan
 
 - Automated tests are written with `pytest` and live in `tests/`.
 - The console is replaced by a fake `Presenter` with scripted answers, and the network by a fake fetcher,
@@ -818,20 +971,23 @@ deleted and rebuilt at any time.
 - The window itself has smoke tests (cards per character, search box, filter and sort drop-downs, placeholder and real portraits,
   status bar, the add dialog). They run in the `offscreen` mode when PyQt6 is installed and are skipped otherwise.
 - The batch download rule and the architecture rules (the view model imports no toolkit, only the window imports PyQt6) are tested too.
+- The deployment code is tested too: the data folder rules for every system, the command line of both programs, the version format and
+  the syntax and the stages of the build script. The build itself is checked by the smoke tests of the script (section 10.7).
 - Manual check: follow section 8.7, then run `python3 catalog_app.py`, `import samples/characters_api.json`,
-  `search pyro`, `create`, `save`, `exit`, start again and run `list`. Then run `python3 gui_app.py` and follow section 9.7.
+  `search pyro`, `create`, `save`, `exit`, start again and run `list`. Then run `python3 gui_app.py` and follow section 9.7. To check the delivered application follow section 10.7.
 
 Run all tests: `python3 -m pytest`
 
-## 14. Appendix
+## 15. Appendix
 
 - Lecture 10 (project design) and the lectures on behavioural patterns.
-- Practical 13 (command line interface), 14 (business logic), 15 (data persistence) and 16 (graphical interface) assignments.
+- Practical 13 (command line interface), 14 (business logic), 15 (data persistence), 16 (graphical interface) and 17 (deployment) assignments.
 - PyQt6 and its examples, named in the Practical 16 assignment.
+- PyInstaller, the tool that packs the application (section 10.6); `packaging/`: the build script and the installation text.
 - `samples/characters_api.json`: sample data in the API format.
 - `samples/characters_local.json` and `samples/portraits/`: sample characters and pictures for the local cache demonstration.
 
-## 15. Review Sign-Off
+## 16. Review Sign-Off
 
 | Role | Name | Date |
 |---|---|---|

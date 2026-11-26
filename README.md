@@ -81,10 +81,38 @@ cache
 The second `portraits` reports that every picture is already in the cache. Details are in the
 [design document](docs/DESIGN.md), section 8.
 
+## Install on macOS (no Python needed)
+
+1. Download `CharacterCatalog-<version>-mac-<arch>.dmg` from the **Releases** page of this repository
+   (`arm64` is for Macs with an Apple chip, `x86_64` for Intel Macs).
+2. Open the image and drag **Character Catalog** onto **Applications**.
+3. First launch: the application is not signed with a paid Apple certificate, so right-click it, choose **Open**
+   and confirm. If macOS says it is damaged, run
+   `xattr -dr com.apple.quarantine "/Applications/Character Catalog.app"` once.
+4. Your catalog and portraits are kept in `~/Library/Application Support/CharacterCatalog`, so they survive updates.
+
+The console version is in `catalog-cli-<version>-mac-<arch>.zip`: unzip it and run `./catalog-cli`
+(for a file downloaded from the internet run `xattr -d com.apple.quarantine catalog-cli` first).
+`./catalog-cli --version` prints the version, and `./catalog-cli my.json` uses another catalog file.
+
+## Build the application (for maintainers)
+
+You need a Mac and Python 3.9 or newer.
+
+```bash
+python3 -m pip install -r requirements.txt -r requirements-build.txt
+bash packaging/build_mac.sh
+```
+
+The script runs the tests, builds the application and the console tool with PyInstaller, smoke-tests both, and creates
+the DMG, the ZIP archives and `SHA256SUMS.txt` in `dist/`. A build runs on the kind of Mac it was built on.
+Details are in the [design document](docs/DESIGN.md), section 10.
+
 ## Project structure
 
 ```
 catalog_app.py          entry point of the console catalog
+app_info.py             application name and version
 gui_app.py              entry point of the graphical interface (needs PyQt6)
 main.py                 menu application from earlier practicals
 cli/                    presentation layer: CLI facade, commands, renderers
@@ -94,6 +122,7 @@ infra/                  persistence: JSON files, portrait cache, safe writing, c
 tests/                  automated tests
 samples/                sample data in the API format, demo characters and pictures
 docs/DESIGN.md          design document
+packaging/              build script and installation text for the macOS release
 ```
 
 ## Documentation

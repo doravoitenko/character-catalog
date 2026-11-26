@@ -1,10 +1,13 @@
+import sys
 from pathlib import Path
 
+import app_info
 from cli.facade import CLI
 from cli.presenter import Presenter
 from cli.strategies import CatalogStrategy
 from core.catalog import CharacterCatalog, default_profiles
 from gui.viewmodel import CatalogViewModel
+from infra.app_dirs import default_storage_path
 from infra.catalog_storage import CatalogStorage
 from infra.display import ConsoleDisplayer
 from infra.image_cache import ImageCache
@@ -61,11 +64,23 @@ def build_view_model(storage_path="catalog.json", fetcher=None, images_dir=None)
     return CatalogViewModel(catalog, storage, images, status=warning or "")
 
 
-def main(storage_path="catalog.json"):
-    cli = build_cli(Presenter(ConsoleDisplayer()), storage_path)
+def main(storage_path=None):
+    # Шлях за замовчуванням залежить від того, як запущено програму (див. infra/app_dirs.py)
+    cli = build_cli(Presenter(ConsoleDisplayer()), storage_path or default_storage_path())
     cli.show("Каталог персонажів. Введіть help, щоб побачити команди.")
     cli.run()
 
 
+def run(argv=None):
+    # Розбір командного рядка: python3 catalog_app.py [--version] [файл_каталогу.json]
+    args = sys.argv[1:] if argv is None else argv
+    args = [a for a in args if not a.startswith("-psn")]  # так macOS передає аргумент при запуску з Finder
+    if "--version" in args:
+        print(f"{app_info.APP_NAME} {app_info.VERSION}")
+        return 0
+    main(args[0] if args else None)
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(run())
