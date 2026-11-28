@@ -3,16 +3,16 @@
 | | |
 |---|---|
 | **Author** | Dariia Voitenko, group KN-31, Optima College |
-| **Course** | Object-Oriented Programming, Practicals 13 to 17 |
+| **Course** | Object-Oriented Programming, Practicals 13 to 18 |
 | **Topic** | Topic 1: Character Catalog |
-| **Status** | Implemented |
+| **Status** | Final version 1.1.0 |
 
 ## 1. Introduction
 
 The project is a console application that keeps a catalog of game characters.
 A user can list and search characters, look at one character in detail (including a link
 to its artwork), create a character through a dialog, import characters from a JSON file
-in the format of the game API, keep character portraits in a local cache, and save the
+in the format of the game API or load them from the character server, keep character portraits in a local cache, and save the
 catalog to disk.
 
 This document describes the structure of the whole application. Five parts are described
@@ -37,6 +37,7 @@ in detail:
   lists of available filter values.
 - Show the list of characters and a character card with a link to its graphics.
 - Create a character through a dialog and save user data between runs.
+- Refresh the list of characters from the server (`sync`) and show their portraits through the same cache.
 - Download character portraits into local files and use them as a cache, so that the server
   is asked for each picture only once.
 - Never leave a half-written file: a failure while saving must not destroy existing data.
@@ -50,8 +51,7 @@ in detail:
 **Non-goals**
 
 - A web or mobile interface, and a graphical interface for the text game.
-- Loading character data from the remote server in this version (the server is unavailable,
-  see Constraints).
+- Checking the synchronization against the real character service while it is unavailable (see Constraints).
 - Automatic cache expiry, multi-user access, or a database.
 - Code signing and notarization, installers for Windows and Linux, automatic updates (see section 10.9).
 
@@ -76,6 +76,9 @@ in detail:
   down. The download and cache code is tested against a real local HTTP server and can be
   demonstrated with one (see section 8.7). The first caching attempt against the real service
   will work as soon as it is back online.
+- The synchronization (`sync`) uses the endpoints of the real service (`/characters` and `/characters/<id>`), but it could only be
+  tested against an imitation of it (`tools/fake_api.py`), because the real service is down. If the real answers differ from the sample
+  format, only the parser (`core/api_parser.py`) needs a change.
 - The window needs the third-party library PyQt6 (`python3 -m pip install PyQt6`); the console version needs
   nothing but Python. While the real service is down, a character whose portrait was never cached is drawn
   with a grey placeholder instead of a picture.
@@ -116,7 +119,8 @@ Persistence options are compared separately in section 8.2.
 ```
 
 The entry point `catalog_app.py` is the only place where the layers are wired together
-(composition root).
+(composition root). Use cases that both interfaces share (for example the synchronization with the server) live in
+`services/`: they combine the core and the persistence layer and know nothing about the interfaces.
 
 ### 6.2 Terminology and components
 
@@ -141,6 +145,8 @@ The entry point `catalog_app.py` is the only place where the layers are wired to
 | `download_all`, `BatchResult` | persistence | Batch download of portraits with the per-server give-up rule; shared by the CLI and the GUI. |
 | `CatalogViewModel`, `CardViewModel` | presentation (GUI) | State of the window (search, filters, sort, status) and the user actions; prepares ready-to-show card data and notifies the window. Imports no GUI toolkit. |
 | `MainWindow`, `AddCharacterDialog` | presentation (GUI) | PyQt6 view: draws the cards, passes events to the view model. |
+| `sync_catalog`, `SyncReport` | services | The use case "refresh from the server": fetch, parse, merge. Shared by the CLI and the GUI. |
+| `fetch_all_characters`, `FetchResult`, `ApiError` | persistence | Asks the server for the list of ids and then for every character; gives up on a server that stops answering. |
 
 ### 6.3 Class diagram (presentation layer)
 
@@ -188,6 +194,7 @@ classDiagram
     CatalogCommand <|-- CacheCommand
     CatalogCommand <|-- CreateCommand
     CatalogCommand <|-- ImportCommand
+    CatalogCommand <|-- SyncCommand
     CatalogCommand <|-- UpdateCommand
     CatalogCommand <|-- SaveCommand
     CatalogCommand <|-- HelpCommand
@@ -228,9 +235,9 @@ of how the answer is shown or stored.
 | Keeps names unique, finds characters, merges imported ones | Know how a character card looks on screen |
 | Searches, filters and sorts for any interface | Know which interface calls it |
 
-**Dependency rule.** Modules in `core/` import neither `cli` nor `infra`, and `infra` imports
-neither `cli` nor `core`. This is enforced by `tests/test_architecture.py`, so the rule
-cannot be broken by accident.
+**Dependency rule.** Modules in `core/` import none of `cli`, `gui`, `infra` and `services`. Modules in `infra/` import none of `cli`,
+`gui`, `core` and `services`. Modules in `services/` import neither interface. This is enforced by
+`tests/test_architecture.py`, so the rule cannot be broken by accident.
 
 ### 7.2 Domain model
 
@@ -403,6 +410,74 @@ the picture is the local file returned by the cache. The core never depends on i
 The catalog is tiny and local, so performance is not a concern. Input from files and from
 the user is validated before use and is never executed. Network access and caching of pictures
 are described in section 8.
+
+### 7.9 Synchronization with the server
+
+The command `sync` (and the window button "З сервера…") refreshes the catalog from the character service: it asks the server which
+characters exist, fetches each of them and adds the new ones. The work is split between the layers, and each layer does only its part:
+
+| Layer | Part |
+|---|---|
+| Persistence (`infra/api_sync.py`) | Network only: the list of ids and one request per character; returns the raw answers |
+| Core (`CharacterApiParser`, `CharacterCatalog.merge`) | Turns the answers into `CharacterProfile` objects and adds the new ones (the same code as for the import from a file) |
+| Services (`services/sync.py`) | Joins the two steps into one use case and returns a `SyncReport`; used by both interfaces |
+| Interfaces | Ask for the address, show the counts and the problems |
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant S as SyncCommand or view model
+    participant Y as sync_catalog
+    participant F as fetch_all_characters
+    participant A as Server
+    participant P as CharacterApiParser
+    participant K as CharacterCatalog
+    U->>S: sync with a server address
+    S->>Y: sync_catalog(catalog, address)
+    Y->>F: fetch_all_characters(client)
+    F->>A: GET /characters
+    A-->>F: list of ids
+    loop for every id
+        F->>A: GET /characters/id
+        A-->>F: JSON of one character
+    end
+    F-->>Y: answers and errors
+    Y->>P: parse(answers)
+    P-->>Y: profiles and parse errors
+    Y->>K: merge(profiles)
+    K-->>Y: added and skipped
+    Y-->>S: SyncReport
+    S-->>U: counts and problems
+```
+
+| Step | Rule |
+|---|---|
+| Address | Must start with `http://` or `https://`; spaces and a trailing slash are removed. The default is the real service. |
+| List of ids | If the server does not answer, or the answer is not a list of strings, nothing is changed and an error is shown. |
+| Each character | One request per id (the id is percent-encoded so that it cannot change the path). One failed request does not stop the others. |
+| Give-up rule | After three failures in a row the synchronization stops, because the server has probably stopped answering. The characters already received are still added. |
+| Parsing | The same `CharacterApiParser` as for the import. Image links are built from the address that was asked: `<address>/characters/<id>/card`. |
+| Merge | New names are added, existing ones stay unchanged (section 7.4). The catalog becomes "changed"; saving is the decision of the user. |
+| Report | How many characters the server announced, how many were added, how many were already there, the problems (the first five are shown). |
+
+Demonstration without the real service, using the imitation in `tools/fake_api.py` (it serves the nine sample characters and a
+different picture for each of them):
+
+```
+# terminal 1
+python3 tools/fake_api.py
+
+# terminal 2
+python3 catalog_app.py
+sync http://localhost:8001
+portraits
+```
+
+In the window press **З сервера…**, enter `http://localhost:8001`, then press **Завантажити портрети**. The log of the imitation shows
+that every picture was requested only once, also when the portraits are requested again.
+
+Limitations: the requests are made one after another, so a service with about a hundred characters needs a noticeable time (the window
+shows a wait cursor); there is no paging and no authentication; the real service could not be tried (see section 4).
 
 ## 8. Data Persistence and Caching (Persistence layer)
 
@@ -624,7 +699,7 @@ MainWindow
     │       └── QFrame   one card per character (repeated)
     │           ├── QLabel   portrait (picture or grey placeholder)
     │           └── text column: QLabel name, QLabel title, QLabel "vision · weapon · nation"
-    ├── button row: QPushButton x 5
+    ├── button row: QPushButton x 6
     └── QStatusBar       message on the left, "Shown N of M" on the right
 
 AddCharacterDialog (QDialog)
@@ -649,6 +724,7 @@ classDiagram
         +refresh()
         +download_portraits()
         +import_file()
+        +sync_from_server()
         +add_character()
         +reload()
     }
@@ -663,6 +739,7 @@ classDiagram
         +set_sort(key)
         +download_portraits()
         +import_file(path)
+        +sync(url)
         +add_character(values)
         +save()
         +reload()
@@ -715,6 +792,7 @@ The window follows the event-driven model: a method is subscribed to each widget
 | Selection changed in the sort drop-down | `_on_sort_changed` | `set_sort(key)` | Cards are reordered |
 | Click "Завантажити портрети" | `download_portraits` | `download_portraits()` | Portraits are downloaded into the cache, cards show them |
 | Click "Імпорт…" | `import_file` (file dialog) | `import_file(path)` | Characters are added; counts shown in the status bar |
+| Click "З сервера…" | `sync_from_server` (asks for the server address) | `sync(url)` | Characters are fetched from the server; counts shown in the status bar |
 | Click "Додати персонажа…" | `add_character` (form dialog) | `add_character(values)` | On invalid data the reason is shown and the form stays open |
 | Click "Оновити з файлу" | `reload` (asks first if there are unsaved changes) | `reload()` | The catalog is re-read from the file |
 | Click "Зберегти" | connected directly | `save()` | The catalog is written to the file |
@@ -913,13 +991,14 @@ Start the application: `python3 catalog_app.py`
 | `cache` | `cache` or `cache clear` | Shows the state of the cache, or deletes the cached pictures after confirmation |
 | `create` | `create` | Dialog asking name, title, vision, weapon, nation, image link |
 | `import` | `import <file>` | Adds characters from a JSON file in the API format and reports counts |
+| `sync` | `sync [server address]` | Loads the characters from the server (the real service by default) and adds the new ones |
 | `update` | `update` | Re-reads the catalog from the file and shows the list |
 | `save` | `save` | Writes the catalog to the file |
 | `help` | `help` | Table of available commands |
 | `exit` | `exit` | Quits; offers to save when there are unsaved changes |
 
 Command names are case-insensitive. Messages are prefixed with `[Успіх]` or `[Помилка]`.
-Examples: `search pyro`, `search bow nation=liyue sort=name`, `import samples/characters_api.json`, `portrait hu tao`.
+Examples: `search pyro`, `search bow nation=liyue sort=name`, `import samples/characters_api.json`, `portrait hu tao`, `sync http://localhost:8001`.
 
 **Extending the CLI**
 
@@ -932,17 +1011,18 @@ Examples: `search pyro`, `search bow nation=liyue sort=name`, `import samples/ch
 There are no network endpoints in this version. The public programming interface of the core
 is described in section 7.6; the one of the CLI is `CLI.use_strategy(strategy)`,
 `CLI.exec_command(raw)` and `CLI.display(obj, renderer)`. The application is a client of the
-character service: it requests pictures with `HTTP GET` (section 8.5).
+character service: it requests the list of characters (`GET /characters`), every character (`GET /characters/<id>`) and
+the pictures (`GET /characters/<id>/card`), see sections 7.9 and 8.5.
 
 ## 13. Rollout Plan
 
 1. **Phase 1 (Practical 13):** console catalog with local JSON storage and starter data.
 2. **Phase 2 (Practical 14):** parser for the API format, search, filters, sorting, import from a file.
 3. **Phase 3 (Practical 15):** portrait download and disk cache, safe file writing, documented persistence.
-4. **Phase 4:** load characters from the remote API: a web client (`WebApiClient` already exists)
-   feeds `CharacterApiParser.parse_text`; nothing else changes.
+4. **Phase 4 (Practical 18, this version):** synchronization with the character service (`sync`): the list of ids, one request per
+   character, the same parser and merge; final checks of the code and of the documents.
 5. **Phase 5 (Practical 16):** desktop window (PyQt6) as a second presentation layer on top of the same core and cache.
-6. **Phase 6 (Practical 17, this version):** packaging for macOS (application bundle, DMG installer, console tool), a user data
+6. **Phase 6 (Practical 17):** packaging for macOS (application bundle, DMG installer, console tool), a user data
    folder for the installed application, a GitHub release.
 7. **Phase 7 (optional):** text game as another command set (`CommandStrategy`) and its own business logic.
 
@@ -973,8 +1053,12 @@ deleted and rebuilt at any time.
 - The batch download rule and the architecture rules (the view model imports no toolkit, only the window imports PyQt6) are tested too.
 - The deployment code is tested too: the data folder rules for every system, the command line of both programs, the version format and
   the syntax and the stages of the build script. The build itself is checked by the smoke tests of the script (section 10.7).
+- The synchronization is tested against a **real local HTTP server** (the imitation of the service) started inside the tests: the full list,
+  one failing character, three failures in a row, a dead server, a wrong list format, wrong addresses, repeated synchronization, and the whole
+  chain server, catalog, portrait cache (each picture is requested once). The same scenarios are checked through the console command, the view
+  model and the window.
 - Manual check: follow section 8.7, then run `python3 catalog_app.py`, `import samples/characters_api.json`,
-  `search pyro`, `create`, `save`, `exit`, start again and run `list`. Then run `python3 gui_app.py` and follow section 9.7. To check the delivered application follow section 10.7.
+  `search pyro`, `create`, `save`, `exit`, start again and run `list`. Then run `python3 gui_app.py` and follow section 9.7. To check the delivered application follow section 10.7, and the synchronization follow section 7.9.
 
 Run all tests: `python3 -m pytest`
 
@@ -983,6 +1067,7 @@ Run all tests: `python3 -m pytest`
 - Lecture 10 (project design) and the lectures on behavioural patterns.
 - Practical 13 (command line interface), 14 (business logic), 15 (data persistence), 16 (graphical interface) and 17 (deployment) assignments.
 - PyQt6 and its examples, named in the Practical 16 assignment.
+- `tools/fake_api.py`: imitation of the character service for demonstrations and tests.
 - PyInstaller, the tool that packs the application (section 10.6); `packaging/`: the build script and the installation text.
 - `samples/characters_api.json`: sample data in the API format.
 - `samples/characters_local.json` and `samples/portraits/`: sample characters and pictures for the local cache demonstration.

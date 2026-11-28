@@ -28,11 +28,11 @@ def violations(folder, forbidden):
 # Правило багатошарової архітектури: ядро (бізнес-логіка) не залежить від
 # інтерфейсу й від шару даних, тому його можна використати і в консолі, і в GUI.
 def test_core_does_not_depend_on_cli_or_infra():
-    assert violations("core", {"cli", "infra", "gui"}) == []
+    assert violations("core", {"cli", "infra", "gui", "services"}) == []
 
 
 def test_infra_does_not_depend_on_cli_or_core():
-    assert violations("infra", {"cli", "core", "gui"}) == []
+    assert violations("infra", {"cli", "core", "gui", "services"}) == []
 
 
 def test_architecture_check_really_sees_imports():
@@ -55,3 +55,8 @@ def test_window_is_the_only_module_that_imports_pyqt():
     modules = {file for file, module in imported_modules("gui") if module.startswith("PyQt6")}
 
     assert modules == {"window.py"}
+
+
+# Спільні сценарії (services) стоять над ядром і даними, але під інтерфейсами
+def test_services_do_not_depend_on_the_interfaces():
+    assert violations("services", {"cli", "gui"}) == []

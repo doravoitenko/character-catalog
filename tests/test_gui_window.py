@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import catalog_app
 from core.catalog import default_profiles
+from tests.fakeapi import running_api
 from tests.fakes import FakeFetcher
 
 from PyQt6.QtWidgets import QApplication, QSizePolicy
@@ -150,3 +151,26 @@ def test_cards_do_not_stretch_to_the_height_of_the_window(tmp_path):
     assert len(window.card_widgets) == 1
     policy = window.card_widgets[0].sizePolicy()
     assert policy.verticalPolicy() == QSizePolicy.Policy.Maximum
+
+
+def test_sync_button_flow_adds_cards(tmp_path):
+    window, vm = make_window(tmp_path)
+
+    with running_api() as (base, _requests):
+        window._ask_server_url = lambda: (base, True)  # замість справжнього діалогу
+        window.sync_from_server()
+
+    assert "Hu Tao" in card_names(window)
+    assert window.statusBar().currentMessage().startswith("З сервера: додано 7")
+
+
+def test_sync_button_does_nothing_when_the_dialog_is_cancelled_or_empty(tmp_path):
+    window, vm = make_window(tmp_path)
+
+    window._ask_server_url = lambda: ("http://127.0.0.1:1", False)
+    window.sync_from_server()
+    window._ask_server_url = lambda: ("   ", True)
+    window.sync_from_server()
+
+    assert len(card_names(window)) == 4
+    assert vm.status == ""

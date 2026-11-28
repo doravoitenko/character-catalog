@@ -3,6 +3,7 @@ from pathlib import Path
 import catalog_app
 from core.catalog import default_profiles
 from infra.catalog_storage import CatalogStorage
+from tests.fakeapi import dead_url, running_api
 from tests.fakes import FakeFetcher, ScriptedPresenter
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"img"
@@ -379,3 +380,82 @@ def test_character_created_in_window_is_visible_in_console(tmp_path):
     catalog_app.build_cli(presenter, str(tmp_path / "catalog.json")).run()
 
     assert "Віконний" in presenter.output
+
+
+# ---------- Синхронізація із сервером ----------
+
+def test_sync_adds_cards_and_reports_in_status(tmp_path):
+    vm, _ = make_vm(tmp_path)
+
+    with running_api() as (base, _requests):
+        vm.sync(base)
+
+    assert len(vm.catalog) == 11
+    assert "Hu Tao" in names(vm)
+    assert vm.status == "З сервера: додано 7, уже були 2, помилок 0"
+    assert vm.has_unsaved_changes is True
+
+
+def test_sync_remembers_the_server_address(tmp_path):
+    from infra.webapi import DEFAULT_BASE_URL
+    vm, _ = make_vm(tmp_path)
+    assert vm.server_url == DEFAULT_BASE_URL
+
+    with running_api() as (base, _requests):
+        vm.sync(f"  {base} ")
+        assert vm.server_url == base
+        vm.sync()  # без адреси використовується остання
+
+    assert "додано 0, уже були 9" in vm.status
+
+
+def test_sync_updates_filter_options(tmp_path):
+    vm, _ = make_vm(tmp_path)
+
+    with running_api() as (base, _requests):
+        vm.sync(base)
+
+    assert "Cryo" in vm.filter_options("vision")
+
+
+def test_sync_failure_is_shown_in_status_and_changes_nothing(tmp_path):
+    vm, _ = make_vm(tmp_path)
+    calls = []
+    vm.subscribe(lambda: calls.append(1))
+
+    vm.sync(dead_url())
+
+    assert vm.status.startswith("Не вдалося синхронізувати")
+    assert len(vm.catalog) == 4
+    assert calls == [1]
+
+
+def test_sync_reports_a_server_that_stopped_answering(tmp_path):
+    vm, _ = make_vm(tmp_path)
+
+    with running_api(broken=("amber", "diluc", "hu-tao")) as (base, _requests):
+        vm.sync(base)
+
+    assert vm.status.endswith("сервер перестав відповідати")
+
+
+def test_sync_rejects_a_bad_address(tmp_path):
+    vm, _ = make_vm(tmp_path)
+
+    vm.sync("ftp://x")
+
+    assert "http://" in vm.status
+
+
+def test_synced_characters_get_real_portraits_from_the_same_server(tmp_path):
+    (tmp_path / "catalog.json").write_text('{"characters": []}', encoding="utf-8")
+    vm = catalog_app.build_view_model(str(tmp_path / "catalog.json"))  # справжній завантажувач
+
+    with running_api() as (base, requests):
+        vm.sync(base)
+        vm.download_portraits()
+        vm.download_portraits()
+
+    assert all(Path(card.portrait_path).read_bytes().startswith(b"\x89PNG") for card in vm.cards())
+    assert len([r for r in requests if r.endswith("/card")]) == 9
+    assert "із кешу 9" in vm.status

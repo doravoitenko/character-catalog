@@ -1,11 +1,14 @@
 import json
 import urllib.request
 
+# Адреса сервісу з персонажами за замовчуванням
+DEFAULT_BASE_URL = "https://genshin.jmp.blue"
+
 
 class WebApiClient:
     # Клієнт, який бере дані персонажів з інтернету.
 
-    def __init__(self, base_url="https://genshin.jmp.blue"):
+    def __init__(self, base_url=DEFAULT_BASE_URL):
         self.base_url = base_url
 
     def get_json(self, path):

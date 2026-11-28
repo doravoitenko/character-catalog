@@ -3,8 +3,11 @@ from dataclasses import dataclass
 from core.api_parser import CharacterApiParser
 from core.catalog import FILTER_FIELDS, SORT_KEYS, CatalogFilter
 from core.profile import CharacterProfile
+from infra.api_sync import ApiError
 from infra.image_batch import download_all
 from infra.json_source import JsonFileSource
+from infra.webapi import DEFAULT_BASE_URL
+from services.sync import sync_catalog
 
 
 # Усе, що потрібно вікну, щоб намалювати одну картку персонажа.
@@ -44,6 +47,8 @@ class CatalogViewModel:
         self.search_text = ""
         self.filters = {field: "" for field in FILTER_FIELDS}
         self.sort_by = "name"
+        # Остання використана адреса сервера для синхронізації
+        self.server_url = DEFAULT_BASE_URL
         # Повідомлення для рядка стану
         self.status = status
         self._listeners = []
@@ -135,6 +140,22 @@ class CatalogViewModel:
             self.status = (
                 f"Імпорт: додано {len(added)}, уже були {len(skipped)}, "
                 f"з помилками {len(result.errors)}"
+            )
+        self._changed()
+
+    def sync(self, base_url=None):
+        url = (base_url or self.server_url).strip()
+        self.server_url = url
+        try:
+            report = sync_catalog(self.catalog, url)
+        except ApiError as error:
+            self.status = f"Не вдалося синхронізувати: {error}"
+        else:
+            self._drop_obsolete_filters()
+            self.status = (
+                f"З сервера: додано {len(report.added)}, уже були {report.skipped}, "
+                f"помилок {len(report.errors)}"
+                + ("; сервер перестав відповідати" if report.stopped else "")
             )
         self._changed()
 

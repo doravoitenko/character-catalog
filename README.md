@@ -9,6 +9,7 @@ project for an Object-Oriented Programming course.
 - `show <name or number>`: show a character card with a link to its image
 - `search <text> [vision=..] [weapon=..] [nation=..] [sort=..]`: search, filter and sort
 - `import <file>`: add characters from a JSON file in the API format (see `samples/`)
+- `sync [server address]`: load the characters from the character service and add the new ones
 - `portrait <name or number> [--refresh]`: save a character portrait to the local cache
 - `portraits`: save the portraits of all characters to the cache
 - `cache` / `cache clear`: show or clear the portrait cache
@@ -81,6 +82,26 @@ cache
 The second `portraits` reports that every picture is already in the cache. Details are in the
 [design document](docs/DESIGN.md), section 8.
 
+## Try the server synchronization without the real service
+
+The real character service may be unavailable, so the repository contains an imitation of it. It serves the nine sample characters and
+a picture for each of them.
+
+```bash
+# terminal 1
+python3 tools/fake_api.py
+```
+
+```
+# terminal 2
+python3 catalog_app.py
+sync http://localhost:8001
+portraits
+```
+
+In the window press **З сервера…**, enter `http://localhost:8001` and then **Завантажити портрети**. `sync` without an address uses the real
+service (`https://genshin.jmp.blue`). Details are in the [design document](docs/DESIGN.md), section 7.9.
+
 ## Install on macOS (no Python needed)
 
 1. Download `CharacterCatalog-<version>-mac-<arch>.dmg` from the **Releases** page of this repository
@@ -114,11 +135,13 @@ Details are in the [design document](docs/DESIGN.md), section 10.
 catalog_app.py          entry point of the console catalog
 app_info.py             application name and version
 gui_app.py              entry point of the graphical interface (needs PyQt6)
-main.py                 menu application from earlier practicals
+main.py                 old menu application from the first practicals (items 7 to 10 need the character service)
 cli/                    presentation layer: CLI facade, commands, renderers
 gui/                    presentation layer: view model and PyQt6 window
 core/                   business logic: CharacterProfile, CharacterCatalog, CharacterApiParser and earlier models
-infra/                  persistence: JSON files, portrait cache, safe writing, console output
+infra/                  persistence: JSON files, portrait cache, server requests, safe writing, console output
+services/               use cases shared by both interfaces (synchronization with the server)
+tools/                  imitation of the character service for demonstrations
 tests/                  automated tests
 samples/                sample data in the API format, demo characters and pictures
 docs/DESIGN.md          design document

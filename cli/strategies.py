@@ -12,6 +12,7 @@ from cli.catalog_commands import (
     SaveCommand,
     SearchCommand,
     ShowCommand,
+    SyncCommand,
     UpdateCommand,
 )
 
@@ -67,6 +68,7 @@ class CatalogStrategy(CommandStrategy):
         self.register_command("cache", CacheCommand)
         self.register_command("create", CreateCommand)
         self.register_command("import", ImportCommand)
+        self.register_command("sync", SyncCommand)
         self.register_command("update", UpdateCommand)
         self.register_command("save", SaveCommand)
         self.register_command("help", HelpCommand)

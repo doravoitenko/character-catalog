@@ -3,9 +3,12 @@ from cli.renderers import CommandListRenderer, ProfileListRenderer, ProfileRende
 from core.api_parser import CharacterApiParser
 from core.catalog import FILTER_FIELDS, CatalogFilter
 from core.profile import CharacterProfile
+from infra.api_sync import ApiError
 from infra.image_batch import download_all
 from infra.image_fetcher import ImageError
 from infra.json_source import JsonFileSource
+from infra.webapi import DEFAULT_BASE_URL
+from services.sync import sync_catalog
 
 YES = ("y", "yes", "т", "так")
 NO = ("n", "no", "н", "ні")
@@ -261,6 +264,33 @@ class ImportCommand(CatalogCommand):
             self.cli.show(f"  - {message}")
         if added:
             self.cli.display(added, ProfileListRenderer(numbered=False))
+            self.cli.show("Щоб запам'ятати, введіть save.")
+
+
+class SyncCommand(CatalogCommand):
+    usage = "sync [адреса сервера]"
+    description = "завантажити персонажів із сервера (за замовчуванням genshin.jmp.blue)"
+
+    # Скільки помилок показувати, щоб не засмітити екран
+    MAX_ERRORS_SHOWN = 5
+
+    def execute(self):
+        url = self.args.rest or DEFAULT_BASE_URL
+        try:
+            report = sync_catalog(self.catalog, url)
+        except ApiError as error:
+            self.cli.error(f"Не вдалося синхронізувати з {url}: {error}")
+            return
+        self.cli.success(
+            f"Сервер повідомив про персонажів: {report.total}, додано: {len(report.added)}, "
+            f"уже були в каталозі: {report.skipped}, помилок: {len(report.errors)}."
+        )
+        for message in report.errors[:self.MAX_ERRORS_SHOWN]:
+            self.cli.show(f"  - {message}")
+        if report.stopped:
+            self.cli.show("Сервер перестав відповідати, синхронізацію зупинено.")
+        if report.added:
+            self.cli.display(report.added, ProfileListRenderer(numbered=False))
             self.cli.show("Щоб запам'ятати, введіть save.")
 
 

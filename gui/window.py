@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -71,7 +72,7 @@ class AddCharacterDialog(QDialog):
 #   ├── рядок інструментів: поле пошуку, три фільтри, вибір сортування
 #   ├── QScrollArea (прокручування) -> контейнер -> картки персонажів
 #   │       картка: портрет | ім'я, титул, стихія · зброя · країна
-#   ├── рядок кнопок: Завантажити портрети, Імпорт, Додати, Оновити, Зберегти
+#   ├── рядок кнопок: Завантажити портрети, Імпорт, З сервера, Додати, Оновити, Зберегти
 #   └── рядок стану: повідомлення зліва, "Показано N з M" справа
 class MainWindow(QMainWindow):
 
@@ -80,7 +81,7 @@ class MainWindow(QMainWindow):
         self.vm = view_model
         self.card_widgets = []
         self.setWindowTitle("Каталог персонажів")
-        self.resize(780, 640)
+        self.resize(900, 640)
         self._build_ui()
         # Observer: ViewModel сам скаже, коли треба перемалювати екран
         self.vm.subscribe(self.refresh)
@@ -134,6 +135,7 @@ class MainWindow(QMainWindow):
         for text, handler in (
             ("Завантажити портрети", self.download_portraits),
             ("Імпорт…", self.import_file),
+            ("З сервера…", self.sync_from_server),
             ("Додати персонажа…", self.add_character),
             ("Оновити з файлу", self.reload),
             ("Зберегти", self.vm.save),
@@ -250,6 +252,22 @@ class MainWindow(QMainWindow):
         )
         if path:
             self.vm.import_file(path)
+
+    def _ask_server_url(self):
+        # Повертає (адреса, чи натиснуто ОК)
+        return QInputDialog.getText(
+            self, "Синхронізація з сервером", "Адреса сервера:", text=self.vm.server_url
+        )
+
+    def sync_from_server(self):
+        url, accepted = self._ask_server_url()
+        if not accepted or not url.strip():
+            return
+        QApplication.setOverrideCursor(QCursor(Qt.CursorShape.WaitCursor))
+        try:
+            self.vm.sync(url)
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def add_character(self):
         dialog = AddCharacterDialog(self)

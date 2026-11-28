@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -12,6 +13,7 @@ from core.catalog import CharacterCatalog, default_profiles
 from core.profile import CharacterProfile
 from infra.catalog_storage import CatalogStorage
 from infra.image_fetcher import ImageError
+from tests.fakeapi import dead_url, running_api
 from tests.fakes import FakeFetcher, ScriptedPresenter
 
 
@@ -205,7 +207,7 @@ def test_strategy_lists_registered_commands():
 
     assert strategy.get_command_selectors() == [
         "list", "show", "search", "portrait", "portraits", "cache",
-        "create", "import", "update", "save", "help", "exit",
+        "create", "import", "sync", "update", "save", "help", "exit",
     ]
 
 
@@ -242,7 +244,7 @@ def test_help_lists_all_commands(tmp_path):
     _, presenter = run(tmp_path, ["help"])
 
     for name in ("list", "show", "search", "portrait", "portraits", "cache",
-                 "create", "import", "update", "save", "help", "exit"):
+                 "create", "import", "sync", "update", "save", "help", "exit"):
         assert name in presenter.output
 
 
@@ -875,3 +877,96 @@ def test_human_size_units():
     assert human_size(1536) == "1.5 КБ"
     assert human_size(3 * 1024 ** 2) == "3.0 МБ"
     assert human_size(5 * 1024 ** 3) == "5.0 ГБ"
+
+
+# ---------- sync: синхронізація із сервером ----------
+
+def empty_catalog(tmp_path):
+    # Каталог без стартових персонажів: так у тестах не виникає звернень до справжнього інтернету
+    CatalogStorage(str(tmp_path / "catalog.json")).save([])
+
+
+def test_sync_adds_characters_from_the_server(tmp_path):
+    with running_api() as (base, _):
+        cli, presenter = run(tmp_path, [f"sync {base}", "list"])
+
+    assert ("Сервер повідомив про персонажів: 9, додано: 7, "
+            "уже були в каталозі: 2, помилок: 0.") in presenter.output
+    assert "Hu Tao" in presenter.output
+    assert "введіть save" in presenter.output
+    assert cli.strategy.catalog.dirty is True
+
+
+def test_sync_twice_adds_nothing_the_second_time(tmp_path):
+    with running_api() as (base, _):
+        _, presenter = run(tmp_path, [f"sync {base}", f"sync {base}"])
+
+    assert "додано: 0, уже були в каталозі: 9" in presenter.output
+
+
+def test_sync_then_portraits_downloads_each_picture_once(tmp_path):
+    empty_catalog(tmp_path)
+    with running_api() as (base, requests):
+        _, presenter = run(tmp_path, [f"sync {base}", "portraits", "portraits"])
+
+    assert "Завантажено: 9, уже були в кеші: 0, помилок: 0" in presenter.output
+    assert "Завантажено: 0, уже були в кеші: 9, помилок: 0" in presenter.output
+    assert len([r for r in requests if r.endswith("/card")]) == 9
+
+
+def test_sync_with_unreachable_server(tmp_path):
+    url = dead_url()
+
+    cli, presenter = run(tmp_path, [f"sync {url}"])
+
+    assert f"Не вдалося синхронізувати з {url}" in presenter.output
+    assert len(cli.strategy.catalog) == 4
+
+
+def test_sync_rejects_a_bad_address(tmp_path):
+    _, presenter = run(tmp_path, ["sync ftp://сервер"])
+
+    assert "адреса сервера має починатися з http://" in presenter.output
+
+
+def test_sync_shows_problems_with_single_characters(tmp_path):
+    with running_api(broken=("hu-tao",)) as (base, _):
+        _, presenter = run(tmp_path, [f"sync {base}"])
+
+    assert "помилок: 1" in presenter.output
+    assert "  - hu-tao:" in presenter.output
+
+
+def test_sync_reports_a_server_that_stopped_answering(tmp_path):
+    with running_api(broken=("amber", "diluc", "hu-tao")) as (base, _):
+        _, presenter = run(tmp_path, [f"sync {base}"])
+
+    assert "Сервер перестав відповідати, синхронізацію зупинено." in presenter.output
+
+
+def test_sync_without_new_characters_does_not_suggest_saving(tmp_path):
+    empty_catalog(tmp_path)
+    with running_api([]) as (base, _):
+        _, presenter = run(tmp_path, [f"sync {base}"])
+
+    assert "додано: 0" in presenter.output
+    assert "введіть save" not in presenter.output
+
+
+def test_sync_without_argument_uses_the_default_server(tmp_path):
+    from infra.webapi import DEFAULT_BASE_URL
+    from services.sync import SyncReport
+
+    with patch("cli.catalog_commands.sync_catalog", return_value=SyncReport(0, (), 0, (), False)) as fake:
+        run(tmp_path, ["sync"])
+
+    assert fake.call_args[0][1] == DEFAULT_BASE_URL
+
+
+def test_synced_characters_survive_save_and_restart(tmp_path):
+    with running_api() as (base, _):
+        run(tmp_path, [f"sync {base}", "save", "exit"])
+
+    _, presenter = run(tmp_path, ["list"])
+
+    assert "Zhongli" in presenter.output
